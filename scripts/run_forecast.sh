@@ -112,8 +112,10 @@ table_count=0
 for table in "$wrf_table_dir"/*; do
   [[ -f "$table" ]] || continue
   name=$(basename "$table")
-  # Keep the freshly rendered namelist and generated input files local.
-  [[ "$name" == "namelist.input" ]] && continue
+  # Keep generated files and the explicitly selected executables local.
+  case "$name" in
+    namelist.input|real.exe|wrf.exe) continue ;;
+  esac
   [[ -e "$name" || -L "$name" ]] && continue
   ln -s "$table" "$name"
   ((table_count += 1))
