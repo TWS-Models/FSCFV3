@@ -16,7 +16,7 @@ This is a regional WRF forecast driven by GFS, not the operational global GFS mo
 
 ## Development status
 
-The repository is being separated from SCWRF's HRRR-specific workflow. The GFS download/WPS pipeline, GFS's changing output interval (3-hourly through forecast hour 120, then 6-hourly), 384-hour WRF integration, and long-range validation must be implemented and tested before forecasts are considered operational.
+The repository is being separated from SCWRF's HRRR-specific workflow. The intended boundary stream uses every 6-hour GFS record (including every second 3-hour record through f120), so WPS and WRF can use a constant 21,600-second boundary interval. The regional GFS subsetting/download pipeline, 384-hour WRF integration, and long-range validation must be implemented and tested before forecasts are considered operational.
 
 Static WPS geography must be generated for the FSCWRF domain; SCWRF's Southern California `geo_em.d01.nc` must not be reused.
 
