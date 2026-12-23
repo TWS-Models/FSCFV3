@@ -1,0 +1,33 @@
+name: Test regional GFS input
+
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "GFS cycle in YYYYMMDDHH format (00, 06, 12, or 18 UTC)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test-gfs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out FSCWRF
+        uses: actions/checkout@v4
+
+      - name: Validate scripts
+        run: |
+          bash -n scripts/gfs.sh scripts/test_gfs_input.sh
+          bash scripts/test_gfs_input.sh "${{ inputs.cycle }}"
+
+      - name: Upload regional GRIB samples
+        uses: actions/upload-artifact@v4
+        with:
+          name: fscwrf-gfs-smoke-${{ inputs.cycle }}
+          path: test-data/${{ inputs.cycle }}/*.grib2
+          if-no-files-found: error
+          retention-days: 3
