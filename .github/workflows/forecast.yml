@@ -193,10 +193,12 @@ jobs:
               ln -s /opt/WRF/main/real.exe real.exe
               ln -s /opt/WRF/main/wrf.exe wrf.exe
               ulimit -s unlimited
-              mpirun --allow-run-as-root -np "$WRF_NTASKS" ./real.exe > real.log 2>&1 || { tail -n 160 real.log; die "real.exe failed"; }
-              grep -q "SUCCESS COMPLETE REAL_EM INIT" real.log || { tail -n 160 real.log; die "real.exe did not report successful completion"; }
-              mpirun --allow-run-as-root -np "$WRF_NTASKS" ./wrf.exe > wrf.log 2>&1 || { tail -n 200 wrf.log; die "wrf.exe failed"; }
-              grep -q "SUCCESS COMPLETE WRF" wrf.log || { tail -n 200 wrf.log; die "wrf.exe did not report successful completion"; }
+              rm -f rsl.out.* rsl.error.*
+              mpirun --allow-run-as-root -np "$WRF_NTASKS" ./real.exe > real.log 2>&1 || { tail -n 160 real.log; tail -n 160 rsl.out.0000 2>/dev/null || true; die "real.exe failed"; }
+              grep -h -q "SUCCESS COMPLETE REAL_EM INIT" real.log rsl.out.* 2>/dev/null || { tail -n 160 real.log; tail -n 160 rsl.out.0000 2>/dev/null || true; die "real.exe did not report successful completion"; }
+              rm -f rsl.out.* rsl.error.*
+              mpirun --allow-run-as-root -np "$WRF_NTASKS" ./wrf.exe > wrf.log 2>&1 || { tail -n 200 wrf.log; tail -n 200 rsl.out.0000 2>/dev/null || true; die "wrf.exe failed"; }
+              grep -h -q "SUCCESS COMPLETE WRF" wrf.log rsl.out.* 2>/dev/null || { tail -n 200 wrf.log; tail -n 200 rsl.out.0000 2>/dev/null || true; die "wrf.exe did not report successful completion"; }
 
               out="$REPO/output/$cycle"
               mkdir -p "$out"
