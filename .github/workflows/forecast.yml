@@ -1,4 +1,4 @@
-name: FSCWRF forecast
+name: forecast
 
 on:
   workflow_dispatch:
