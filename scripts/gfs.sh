@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # GFS 0.25-degree forecast input helpers for FSCWRF.
-# The operational FSCWRF boundary schedule intentionally uses 6-hourly GFS
-# records throughout f000-f384, giving WPS/WRF one constant boundary interval.
+# Use a 12-hourly stream throughout the 384-hour forecast. Operational GFS
+# 0.25-degree output is 3-hourly through f240 and 12-hourly thereafter.
+# This avoids requesting nonexistent 6-hour records in the extended range.
 set -euo pipefail
 
 gfs_url() {
@@ -11,8 +12,9 @@ gfs_url() {
 }
 
 gfs_forecast_hours() {
-  # 0, 6, ..., 384: all are valid GFS 0.25-degree output times.
-  seq 0 6 384
+  # GFS 0.25 degree: 3-hourly through f240, 12-hourly from f240 to f384.
+  # A 12-hourly subset is used consistently for WPS/WRF boundary forcing.
+  seq 0 12 384
 }
 
 gfs_cycle_valid() {
