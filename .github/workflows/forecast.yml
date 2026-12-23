@@ -49,18 +49,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          source scripts/gfs.sh
           if [[ -n "${{ inputs.cycle }}" ]]; then
-            cycle="${{ inputs.cycle }}"
+            requested="${{ inputs.cycle }}"
           else
             hour=$(date -u +%H)
             hour=$((10#$hour / 6 * 6))
             printf -v hh '%02d' "$hour"
-            cycle="$(date -u +%Y%m%d)${hh}"
+            requested="$(date -u +%Y%m%d)${hh}"
           fi
-          [[ "$cycle" =~ ^[0-9]{10}$ ]] || { echo "Cycle must be YYYYMMDDHH"; exit 2; }
-          [[ "${cycle:8:2}" =~ ^(00|06|12|18)$ ]] || { echo "Cycle hour must be 00, 06, 12, or 18 UTC"; exit 2; }
+          [[ "$requested" =~ ^[0-9]{10}$ ]] || { echo "Cycle must be YYYYMMDDHH"; exit 2; }
+          [[ "${requested:8:2}" =~ ^(00|06|12|18)$ ]] || { echo "Cycle hour must be 00, 06, 12, or 18 UTC"; exit 2; }
+          cycle=$(gfs_latest_available_cycle "$requested" "$FORECAST_HOURS")
           echo "cycle=$cycle" >> "$GITHUB_OUTPUT"
-          echo "Selected GFS cycle: $cycle"
+          echo "Selected newest completed GFS cycle: $cycle (requested starting point: $requested; forecast: ${FORECAST_HOURS}h)"
 
       - name: Validate prerequisites
         shell: bash
