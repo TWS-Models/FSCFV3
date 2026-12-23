@@ -19,8 +19,8 @@ on:
           - "72"
           - "168"
   schedule:
-    # Run two hours after each nominal GFS cycle to allow data to appear.
-    - cron: "0 2,8,14,20 * * *"
+    # Run five hours after each nominal GFS cycle so the GFS forecast has time to publish.
+    - cron: "0 5,11,17,23 * * *"
 
 permissions:
   contents: read
