@@ -35,7 +35,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      IMAGE: ghcr.io/${{ github.repository }}/wrf:latest
       OMP_NUM_THREADS: "1"
       GFS_REQUEST_PAUSE: "10"
       FORECAST_HOURS: ${{ inputs.forecast_hours || '168' }}
@@ -73,6 +72,14 @@ jobs:
             echo "::error::static/geo_em.d01.nc is missing. Run the make-geo workflow first."
             exit 1
           }
+
+      - name: Normalize GHCR image name
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "Using image: $image"
 
       - name: Log in to GitHub Container Registry
         run: |
