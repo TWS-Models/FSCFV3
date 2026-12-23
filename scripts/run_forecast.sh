@@ -173,7 +173,7 @@ cp "$wps_work/ungrib.log" "$wps_work/metgrid.log" "$output/"
 site="$output/site"
 mkdir -p "$site"
 shopt -s nullglob
-wrfout_files=("$wrf_work"/wrfout_d01_*)
+wrfout_files=(wrfout_d01_*)
 (( ${#wrfout_files[@]} > 0 )) || die "WRF completed without producing wrfout files"
 python3 "$REPO/scripts/plot.py" fcst --wrfout "${wrfout_files[@]}" --outdir "$site" --cycle "$CYCLE"
 python3 "$REPO/scripts/tiles.py" "$site/map" "${wrfout_files[@]}"
