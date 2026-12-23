@@ -21,7 +21,8 @@ jobs:
 
       - name: Validate scripts
         run: |
-          bash -n scripts/gfs.sh scripts/test_gfs_input.sh
+          bash -n scripts/gfs.sh
+          bash -n scripts/test_gfs_input.sh
           bash scripts/test_gfs_input.sh "${{ inputs.cycle }}"
 
       - name: Upload regional GRIB samples
