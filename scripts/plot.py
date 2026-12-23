@@ -125,7 +125,9 @@ def plot_fcst(files, outdir, cycle):
     d = load(files)
     lon, lat, hgt, land = d["lon"], d["lat"], d["hgt"], d["land"]
     nt = len(d["times"])
-    dxkm = (d["dx"] or 2500.0) / 1000.0
+    cycle_time = dt.datetime.strptime(cycle, "%Y%m%d%H")
+    lead_hours = [int(round((valid - cycle_time).total_seconds() / 3600)) for valid in d["times"]]
+    dxkm = (d["dx"] or 13000.0) / 1000.0
 
     t2f = (d["t2"] - 273.15) * 9 / 5 + 32
     wspd = np.hypot(d["u"], d["v"]) * 1.943844            # knots
@@ -165,7 +167,7 @@ def plot_fcst(files, outdir, cycle):
         fig.colorbar(mesh, ax=ax, shrink=0.8, pad=0.02)
         valid = d["times"][i]
         ax.set_title(f"{title}{' (observed)' if i == 0 and key in observed else ''}\nWRF {dxkm:g} km | GFS init {cycle[:8]} {cycle[8:]}Z | "
-                     f"+{i:02d} h | valid {valid:%Y-%m-%d %H:%M} UTC", fontsize=9)
+                     f"+{lead_hours[i]:03d} h | valid {valid:%Y-%m-%d %H:%M} UTC", fontsize=9)
         fig.tight_layout()
         fig.savefig(os.path.join(outdir, f"{key}_f{i:02d}.png"))
         plt.close(fig)
@@ -204,7 +206,7 @@ def plot_fcst(files, outdir, cycle):
         "cycle": f"{cycle[:4]}-{cycle[4:6]}-{cycle[6:8]} {cycle[8:]}Z",
         "dx": f"{dxkm:g}",
         "vars": [{"key": k, "label": t} for k, t, _ in variables],
-        "hours": [{"f": i,
+        "hours": [{"f": i, "lead": lead_hours[i],
                    "utc": d["times"][i].strftime("%Y-%m-%d %H:%M"),
                    "local": local_label(d["times"][i])} for i in range(nt)],
     }
@@ -240,7 +242,7 @@ rng.max = D.hours.length - 1;
 function show() {
   const h = D.hours[+rng.value];
   img.src = sel.value + '_f' + String(h.f).padStart(2, '0') + '.png';
-  lab.textContent = '+' + h.f + ' h | ' + h.utc + ' UTC' + (h.local ? ' | ' + h.local : '');
+  lab.textContent = '+' + h.lead + ' h | ' + h.utc + ' UTC' + (h.local ? ' | ' + h.local : '');
 }
 sel.onchange = rng.oninput = show;
 addEventListener('keydown', e => {
