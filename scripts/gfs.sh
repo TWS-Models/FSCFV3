@@ -19,9 +19,8 @@ gfs_filename() {
 }
 
 gfs_forecast_hours() {
-  # GFS 0.25-degree output is 3-hourly through f240, then 12-hourly.
-  # A 12-hour subset gives WPS/WRF one constant boundary interval.
-  seq 0 12 384
+  # 3-hourly boundaries out to 7 days.
+  seq 0 3 168
 }
 
 gfs_cycle_valid() {
@@ -32,7 +31,7 @@ gfs_cycle_available() {
   local cycle=$1 ymd hh url
   gfs_cycle_valid "$cycle" || return 1
   ymd=${cycle:0:8}; hh=${cycle:8:2}
-  url="https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${ymd}/${hh}/atmos/$(gfs_filename "$cycle" 384)"
+  url="https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${ymd}/${hh}/atmos/$(gfs_filename "$cycle" 168)"
   curl -fsSI --max-time 25 --retry 1 "$url" >/dev/null 2>&1
 }
 
