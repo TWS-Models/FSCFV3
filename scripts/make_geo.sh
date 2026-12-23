@@ -21,8 +21,8 @@ START_DATE=2000-01-01_00:00:00   # geogrid ignores the dates but the namelist ne
 END_DATE=$START_DATE
 render "$REPO/config/namelist.wps.template" namelist.wps
 
-/opt/WPS/geogrid.exe > geogrid.log 2>&1 || { tail -n 40 geogrid.log; die "geogrid failed"; }
-grep -q 'Successful completion of geogrid' geogrid.log || { tail -n 40 geogrid.log; die "geogrid did not finish"; }
+/opt/WPS/geogrid.exe > geogrid.out 2>&1 || { tail -n 40 geogrid.out; die "geogrid failed"; }
+grep -q 'Successful completion of geogrid' geogrid.out || { tail -n 40 geogrid.out; die "geogrid did not finish"; }
 
 mkdir -p "$REPO/static"
 cp geo_em.d01.nc "$REPO/static/"
