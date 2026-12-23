@@ -13,7 +13,10 @@ GFS_BOTTOMLAT=${GFS_BOTTOMLAT:-20}
 GFS_REQUEST_PAUSE=${GFS_REQUEST_PAUSE:-10}
 
 gfs_filename() {
-  local cycle=$1 fhr=$2 hh=${cycle:8:2} ff
+  local cycle="$1" fhr="$2" hh ff
+  # Bash expands every right-hand side in a local declaration before the
+  # assignments take effect. Derive hh only after cycle has been assigned.
+  hh=${cycle:8:2}
   printf -v ff '%03d' "$fhr"
   printf 'gfs.t%sz.pgrb2.0p25.f%s' "$hh" "$ff"
 }
@@ -45,7 +48,7 @@ gfs_cycle_available() {
 }
 
 gfs_latest_available_cycle() {
-  local candidate=$1 hours=$2 attempt
+  local candidate=$1 hours=$2 attempt candidate_epoch
   gfs_cycle_valid "$candidate" || return 1
   # Look back up to four days so delayed or temporarily missing cycles do not
   # prevent a forecast when a recent completed cycle is available.
