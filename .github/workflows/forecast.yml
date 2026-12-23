@@ -33,28 +33,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  forecast:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      cycle: ${{ steps.plan.outputs.cycle }}
+      hours: ${{ steps.plan.outputs.hours }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     env:
-      OMP_NUM_THREADS: "1"
-      GFS_REQUEST_PAUSE: "10"
       FORECAST_HOURS: ${{ inputs.forecast_hours || '168' }}
-      WRF_NTASKS: "4"
-
     steps:
       - name: Check out FSCWRF
         uses: actions/checkout@v4
 
-      - name: Select forecast cycle
-        id: cycle
+      - name: Select forecast cycle and build worker matrix
+        id: plan
         shell: bash
         run: |
           set -euo pipefail
           source scripts/gfs.sh
+          case "$FORECAST_HOURS" in 6|24|48|72|168) ;; *) echo "Unsupported forecast length: $FORECAST_HOURS"; exit 2;; esac
           if [[ -n "${{ inputs.cycle }}" ]]; then
             requested="${{ inputs.cycle }}"
           else
@@ -66,14 +63,91 @@ jobs:
           [[ "$requested" =~ ^[0-9]{10}$ ]] || { echo "Cycle must be YYYYMMDDHH"; exit 2; }
           [[ "${requested:8:2}" =~ ^(00|06|12|18)$ ]] || { echo "Cycle hour must be 00, 06, 12, or 18 UTC"; exit 2; }
           cycle=$(gfs_latest_available_cycle "$requested" "$FORECAST_HOURS")
+          matrix=$(seq 0 3 "$FORECAST_HOURS" | jq -Rsc 'split("\n")[:-1] | map(tonumber)')
           echo "cycle=$cycle" >> "$GITHUB_OUTPUT"
-          echo "Selected newest completed GFS cycle: $cycle (requested starting point: $requested; forecast: ${FORECAST_HOURS}h)"
+          echo "hours=$FORECAST_HOURS" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Selected GFS cycle $cycle; distributing forecast hours: $matrix"
+
+  gfs-download:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        fhr: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Check out FSCWRF
+        uses: actions/checkout@v4
+
+      - name: Download this worker's GFS forecast hour
+        shell: bash
+        env:
+          CYCLE: ${{ needs.plan.outputs.cycle }}
+          FHR: ${{ matrix.fhr }}
+          GFS_REQUEST_PAUSE: "0"
+        run: |
+          set -euo pipefail
+          source scripts/gfs.sh
+          mkdir -p "gfs-data/$CYCLE"
+          echo "Worker ${{ matrix.fhr }} downloading GFS $CYCLE f$(printf '%03d' "$FHR")"
+          download_gfs_file "$CYCLE" "$FHR" "gfs-data/$CYCLE"
+          test -s "gfs-data/$CYCLE/$(gfs_filename "$CYCLE" "$FHR").grib2"
+          ls -lh "gfs-data/$CYCLE/"
+
+      - name: Upload this GFS file
+        uses: actions/upload-artifact@v4
+        with:
+          name: gfs-f${{ matrix.fhr }}
+          path: gfs-data/${{ needs.plan.outputs.cycle }}/*.grib2
+          if-no-files-found: error
+          retention-days: 1
+
+  forecast:
+    needs: [plan, gfs-download]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      OMP_NUM_THREADS: "1"
+      GFS_REQUEST_PAUSE: "0"
+      FORECAST_HOURS: ${{ needs.plan.outputs.hours }}
+      WRF_NTASKS: "4"
+
+    steps:
+      - name: Check out FSCWRF
+        uses: actions/checkout@v4
+
+      - name: Gather parallel GFS download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gfs-f*
+          path: gfs-data/${{ needs.plan.outputs.cycle }}
+          merge-multiple: true
+
+      - name: Verify all GFS forecast files arrived
+        shell: bash
+        env:
+          CYCLE: ${{ needs.plan.outputs.cycle }}
+        run: |
+          set -euo pipefail
+          source scripts/gfs.sh
+          for fhr in $(seq 0 3 "$FORECAST_HOURS"); do
+            file="gfs-data/$CYCLE/$(gfs_filename "$CYCLE" "$fhr").grib2"
+            [[ -s "$file" ]] || { echo "::error::Missing worker output $file"; exit 1; }
+            [[ "$(head -c 4 "$file")" == "GRIB" ]] || { echo "::error::Invalid GRIB2 file $file"; exit 1; }
+          done
+          echo "All $((FORECAST_HOURS / 3 + 1)) GFS files verified."
+          du -sh "gfs-data/$CYCLE"
 
       - name: Validate prerequisites
         shell: bash
         run: |
           set -euo pipefail
-          case "$FORECAST_HOURS" in 6|24|48|72|168) ;; *) echo "Unsupported forecast length"; exit 2;; esac
           bash -n scripts/run_forecast.sh
           bash -n scripts/publish_live.sh
           python3 -m py_compile scripts/plot.py scripts/tiles.py
@@ -106,7 +180,7 @@ jobs:
       - name: Run forecast and publish live progress
         shell: bash
         env:
-          CYCLE: ${{ steps.cycle.outputs.cycle }}
+          CYCLE: ${{ needs.plan.outputs.cycle }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -128,15 +202,15 @@ jobs:
       - name: Upload forecast output
         uses: actions/upload-artifact@v4
         with:
-          name: fscwrf-${{ steps.cycle.outputs.cycle }}-${{ env.FORECAST_HOURS }}h
-          path: output/${{ steps.cycle.outputs.cycle }}/
+          name: fscwrf-${{ needs.plan.outputs.cycle }}-${{ env.FORECAST_HOURS }}h
+          path: output/${{ needs.plan.outputs.cycle }}/
           if-no-files-found: error
           retention-days: 7
 
       - name: Upload completed forecast to GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
-          path: output/${{ steps.cycle.outputs.cycle }}/site
+          path: output/${{ needs.plan.outputs.cycle }}/site
 
       - name: Deploy FSCWRF website
         id: deployment
