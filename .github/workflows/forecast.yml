@@ -199,6 +199,29 @@ jobs:
           wait "$publisher" || true
           exit "$rc"
 
+      - name: Make output filenames Windows-compatible
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("output") / "${{ needs.plan.outputs.cycle }}"
+          if not root.is_dir():
+              raise SystemExit(f"Output directory not found: {root}")
+
+          # Rename deepest paths first so directory renames do not invalidate
+          # paths that still need to be processed.
+          for path in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+              if ":" not in path.name:
+                  continue
+              target = path.with_name(path.name.replace(":", "-"))
+              if target.exists():
+                  raise SystemExit(f"Cannot safely rename {path}: {target} already exists")
+              path.rename(target)
+              print(f"Renamed: {path} -> {target}")
+          PY
+
       - name: Upload forecast output
         uses: actions/upload-artifact@v4
         with:
