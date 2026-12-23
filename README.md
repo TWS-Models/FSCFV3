@@ -18,7 +18,15 @@ This is a regional WRF forecast driven by GFS, not the operational global GFS mo
 
 The repository is being separated from SCWRF's HRRR-specific workflow. GFS boundaries are read every 3 hours from f000 through f168.
 
-The downloader now uses NOAA NOMADS to request a regional GRIB2 subset rather than downloading the full global GFS files. The default subset is 125°W–94°W and 20°N–49°N, with a 10-second pause between requests as NOMADS requests. The downloader and resulting GRIB files still need an end-to-end test with WPS. The 168-hour WRF integration, output publishing, and long-range validation are not yet operational.
+The downloader uses NOAA NOMADS to request a regional GRIB2 subset rather than downloading the full global GFS files. The default subset is 125°W–94°W and 20°N–49°N, with a 10-second pause between requests. Forecast output is rendered into forecast-hour plots and interactive Web-Mercator map layers, then deployed to GitHub Pages. During a run, progress and completed frames are pushed to the repository's `live` branch, matching the SCWRF live-publishing pattern. End-to-end WPS/WRF execution and long-range forecast quality still require validation.
+
+## Website publishing
+
+- Completed forecast: [FSCWRF GitHub Pages](https://temeculaweatherteen.github.io/FSCWRF/)
+- Live run: `/live.html`
+- Interactive map: `/map/`
+- The reflectivity layer is simulated WRF composite reflectivity, not an observed NEXRAD product.
+- Enable Pages once in **Settings → Pages → Build and deployment → Source → GitHub Actions**.
 
 ### Physics approach
 
