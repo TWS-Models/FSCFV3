@@ -35,11 +35,19 @@ END_HOUR=$(date -u -d "@$end_epoch" +%H)
 data_dir="$REPO/gfs-data/$CYCLE"
 mkdir -p "$data_dir" "$REPO/output/$CYCLE"
 
-echo "Downloading GFS $CYCLE through f$(printf '%03d' "$FORECAST_HOURS")"
+echo "Checking parallel GFS worker downloads for $CYCLE through f$(printf '%03d' "$FORECAST_HOURS")"
 for fhr in $(seq 0 3 "$FORECAST_HOURS"); do
-  download_gfs_file "$CYCLE" "$fhr" "$data_dir"
-  if (( fhr < FORECAST_HOURS )); then sleep "$GFS_REQUEST_PAUSE"; fi
+  filename="$(gfs_filename "$CYCLE" "$fhr").grib2"
+  file="$data_dir/$filename"
+  if [[ ! -s "$file" ]]; then
+    echo "Worker artifact missing $filename; downloading as a recovery fallback."
+    download_gfs_file "$CYCLE" "$fhr" "$data_dir"
+    if (( fhr < FORECAST_HOURS )); then sleep "$GFS_REQUEST_PAUSE"; fi
+  fi
+  [[ -s "$file" ]] || die "Missing GFS input after worker collection: $file"
+  [[ "$(head -c 4 "$file")" == "GRIB" ]] || die "Invalid GRIB2 input: $file"
 done
+echo "All $((FORECAST_HOURS / 3 + 1)) GFS forecast files are present and valid."
 
 # Keep the active run in stable paths so the host-side publisher can read
 # WRF output and logs while the model is running.
