@@ -63,7 +63,7 @@
  sf_surface_physics  = 4,
  bl_pbl_physics      = 5,
  bldt                = 0,
- cu_physics          = 4,
+ cu_physics          = 95,
  cudt                = 0,
  num_soil_layers     = 4,
  num_land_cat        = 21,
