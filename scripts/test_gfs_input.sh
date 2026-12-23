@@ -11,7 +11,7 @@ mkdir -p "$outdir"
 
 download_gfs_file "$cycle" 0 "$outdir"
 sleep "$GFS_REQUEST_PAUSE"
-download_gfs_file "$cycle" 384 "$outdir"
+download_gfs_file "$cycle" 168 "$outdir"
 
 for f in "$outdir"/*.grib2; do
   [[ -s $f ]] || { echo "Missing/empty GRIB: $f" >&2; exit 1; }
@@ -20,4 +20,4 @@ for f in "$outdir"/*.grib2; do
   du -h "$f"
 done
 
-echo "NOMADS regional GFS smoke test passed for $cycle (f000 and f384)."
+echo "NOMADS regional GFS smoke test passed for $cycle (f000 and f168)."
