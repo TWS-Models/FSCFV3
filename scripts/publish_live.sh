@@ -32,10 +32,17 @@ while true; do
       (( pct > 99 )) && pct=99
     fi
     if (( ${#files[@]} > done_frames )); then
+      # `find` returns host-side absolute paths. Translate each basename to
+      # the corresponding path inside the Docker-mounted /work directory;
+      # prefix substitution on an absolute path would concatenate two roots.
+      container_files=()
+      for file in "${files[@]}"; do
+        container_files+=("/work/run/wrf/$(basename "$file")")
+      done
       if docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$ROOT":/work "$IMAGE" \
-        python3 /work/scripts/plot.py fcst --cycle "$CYCLE" --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}"; then
+        python3 /work/scripts/plot.py fcst --cycle "$CYCLE" --outdir /work/live_out --wrfout "${container_files[@]}"; then
         if docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$ROOT":/work "$IMAGE" \
-          python3 /work/scripts/tiles.py /work/live_out/map "${files[@]/#//work/run/wrf/}"; then
+          python3 /work/scripts/tiles.py /work/live_out/map "${container_files[@]}"; then
           done_frames=${#files[@]}
         else
           echo "FSCWRF live map generation failed; will retry"
