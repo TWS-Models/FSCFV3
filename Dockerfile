@@ -11,19 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential gfortran csh tcsh m4 perl file curl git ca-certificates tzdata \
       libnetcdf-dev libnetcdff-dev netcdf-bin \
       libopenmpi-dev openmpi-bin \
-      python3 python3-pip python3-numpy python3-matplotlib python3-netcdf4 software-properties-common \
+      python3 python3-pip python3-numpy python3-matplotlib python3-netcdf4 \
  && rm -rf /var/lib/apt/lists/*
-
-# RadarX 0.6 wheels target CPython 3.12. Obtain an isolated, portable
-# Python 3.12 with uv instead of adding the Deadsnakes PPA (whose signing-key
-# import is unreliable in container builds). Keep radar dependencies separate
-# from Ubuntu's system Python used by WRF utilities.
-RUN set -eux; \
-    curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh; \
-    export UV_PYTHON_INSTALL_DIR=/opt/uv-python; \
-    uv python install 3.12; \
-    uv venv --python 3.12 /opt/radar-venv; \
-    uv pip install --python /opt/radar-venv/bin/python pip
 
 # Ubuntu keeps netCDF in multiarch dirs; WRF/WPS expect $NETCDF/{include,lib}.
 RUN mkdir -p /opt/netcdf \
