@@ -76,6 +76,7 @@ jobs:
           case "$FORECAST_HOURS" in 6|24|48|72|168) ;; *) echo "Unsupported forecast length"; exit 2;; esac
           bash -n scripts/run_forecast.sh
           bash -n scripts/publish_live.sh
+          python3 -m py_compile scripts/plot.py scripts/tiles.py
           test -s static/geo_em.d01.nc || {
             echo "::error::static/geo_em.d01.nc is missing. Run the make-geo workflow first."
             exit 1
