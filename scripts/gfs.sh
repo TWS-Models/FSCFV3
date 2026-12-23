@@ -40,7 +40,7 @@ download_gfs_file() {
   local cycle=$1 fhr=$2 outdir=$3 ymd hh filename target tmp
   ymd=${cycle:0:8}; hh=${cycle:8:2}
   filename=$(gfs_filename "$cycle" "$fhr")
-  target="$outdir/$filename"
+  target="$outdir/$filename.grib2"
   [[ -s $target ]] && { echo "Already downloaded: $target"; return 0; }
   tmp="$target.part"
   rm -f "$tmp"
