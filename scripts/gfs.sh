@@ -28,11 +28,36 @@ gfs_cycle_valid() {
 }
 
 gfs_cycle_available() {
-  local cycle=$1 ymd hh url
+  local cycle=$1 hours=${2:-168} ymd hh fhr url
   gfs_cycle_valid "$cycle" || return 1
+  [[ "$hours" =~ ^(6|24|48|72|168)$ ]] || return 1
   ymd=${cycle:0:8}; hh=${cycle:8:2}
-  url="https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${ymd}/${hh}/atmos/$(gfs_filename "$cycle" 168)"
-  curl -fsSI --max-time 25 --retry 1 "$url" >/dev/null 2>&1
+
+  # Require both the analysis and the final boundary file needed by this run.
+  # Checking f168 unconditionally wrongly rejects cycles that have enough data
+  # for shorter forecasts, while checking only the nominal cycle accepts runs
+  # whose products have not finished publishing.
+  for fhr in 0 "$hours"; do
+    url="https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.${ymd}/${hh}/atmos/$(gfs_filename "$cycle" "$fhr")"
+    curl -fsSI --max-time 20 --retry 1 "$url" >/dev/null 2>&1 || return 1
+  done
+  return 0
+}
+
+gfs_latest_available_cycle() {
+  local candidate=$1 hours=$2 attempt
+  gfs_cycle_valid "$candidate" || return 1
+  # Look back up to four days so delayed or temporarily missing cycles do not
+  # prevent a forecast when a recent completed cycle is available.
+  for attempt in $(seq 0 16); do
+    if gfs_cycle_available "$candidate" "$hours"; then
+      echo "$candidate"
+      return 0
+    fi
+    candidate=$(date -u -d "${candidate:0:8} ${candidate:8:2}:00:00 - 6 hours" +%Y%m%d%H)
+  done
+  echo "No completed GFS cycle with f000 and f$(printf '%03d' "$hours") found in the last 4 days." >&2
+  return 1
 }
 
 download_gfs_file() {
