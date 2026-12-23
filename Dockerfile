@@ -64,26 +64,6 @@ RUN set -eux; \
     find /opt/WRF /opt/WPS \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
     rm -rf /opt/WRF/test /opt/WRF/doc /opt/WPS/.git
 
-COPY requirements-radar.txt /tmp/requirements-radar.txt
-
-# Build the matching WRFDA 4.7.1 radial-velocity assimilation executable.
-# Keep it in a separate source tree so the operational WRF model build remains unchanged.
-RUN set -eux; \
-    git clone --depth 1 --branch "v${WRF_VERSION}" https://github.com/wrf-model/WRF.git /opt/WRFDA; \
-    cd /opt/WRFDA; \
-    printf '34\n1\n' | ./configure wrfda > configure-wrfda.log 2>&1 || { cat configure-wrfda.log; exit 1; }; \
-    grep -q 'DA_CORE=1' configure.wrf; \
-    duplicate="var/da/da_minimisation/da_residual.inc"; \
-    if [ -f "$duplicate" ]; then test ! -s "$duplicate" || { echo "Unexpected non-empty $duplicate"; exit 1; }; rm "$duplicate"; fi; \
-    ./compile -j "${BUILD_JOBS}" all_wrfvar > compile-wrfda.log 2>&1 || { tail -n 100 compile-wrfda.log; exit 1; }; \
-    test -x var/build/da_wrfvar.exe; \
-    test -s /opt/WRF/var/run/be.dat.cv3; \
-    /opt/radar-venv/bin/python -m pip install --upgrade pip; \
-    /opt/radar-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-radar.txt; \
-    /opt/radar-venv/bin/python -c 'import radarx, xradar, xarray, netCDF4; print("Radar stack OK", xarray.__version__)'; \
-    find /opt/WRFDA \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
-    rm -rf /opt/WRFDA/test /opt/WRFDA/doc /opt/WRFDA/.git
-
 # mpirun as root inside a container; no ptrace for CMA; allow np > detected slots.
 ENV OMPI_ALLOW_RUN_AS_ROOT=1 \
     OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
