@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       cycle:
-        description: "GFS cycle YYYYMMDDHH (leave blank to select the latest 00/06/12/18Z cycle)"
+        description: "GFS cycle YYYYMMDDHH (blank selects the latest 00/06/12/18Z cycle)"
         required: false
         type: string
       forecast_hours:
@@ -19,7 +19,7 @@ on:
           - "72"
           - "168"
   schedule:
-    # Start after the nominal GFS cycle time to allow the cycle to become available.
+    # Run two hours after each nominal GFS cycle to allow data to appear.
     - cron: "0 2,8,14,20 * * *"
 
 permissions:
@@ -50,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ inputs.cycle }}" != "" ]]; then
+          if [[ -n "${{ inputs.cycle }}" ]]; then
             cycle="${{ inputs.cycle }}"
           else
             hour=$(date -u +%H)
@@ -61,15 +61,16 @@ jobs:
           [[ "$cycle" =~ ^[0-9]{10}$ ]] || { echo "Cycle must be YYYYMMDDHH"; exit 2; }
           [[ "${cycle:8:2}" =~ ^(00|06|12|18)$ ]] || { echo "Cycle hour must be 00, 06, 12, or 18 UTC"; exit 2; }
           echo "cycle=$cycle" >> "$GITHUB_OUTPUT"
-          echo "Using GFS cycle $cycle"
+          echo "Selected GFS cycle: $cycle"
 
-      - name: Validate forecast length and required static geography
+      - name: Validate prerequisites
         shell: bash
         run: |
           set -euo pipefail
-          case "$FORECAST_HOURS" in 6|24|48|72|168) ;; *) echo "Unsupported forecast length: $FORECAST_HOURS"; exit 2;; esac
+          case "$FORECAST_HOURS" in 6|24|48|72|168) ;; *) echo "Unsupported forecast length"; exit 2;; esac
+          bash -n scripts/run_forecast.sh
           test -s static/geo_em.d01.nc || {
-            echo "::error::static/geo_em.d01.nc is missing. Run the make-geo workflow successfully first."
+            echo "::error::static/geo_em.d01.nc is missing. Run the make-geo workflow first."
             exit 1
           }
 
@@ -82,11 +83,11 @@ jobs:
         run: |
           set -euo pipefail
           docker pull "$IMAGE" || {
-            echo "::error::The FSCWRF image is not published yet. Run Actions > build-wrf-image > Run workflow, wait for it to succeed, then retry this forecast."
+            echo "::error::WRF/WPS image not found. Run Actions > build-wrf-image > Run workflow and wait for a successful build before starting a forecast."
             exit 1
           }
 
-      - name: Download GFS, run WPS, real.exe, and wrf.exe
+      - name: Run GFS → WPS → real.exe → wrf.exe
         shell: bash
         run: |
           set -euo pipefail
@@ -98,115 +99,7 @@ jobs:
             -e WRF_NTASKS="$WRF_NTASKS" \
             -e GFS_REQUEST_PAUSE="$GFS_REQUEST_PAUSE" \
             -v "$PWD":/work \
-            "$IMAGE" bash -lc '
-              set -euo pipefail
-              REPO=/work
-              source "$REPO/scripts/lib.sh"
-              source "$REPO/scripts/gfs.sh"
-              source "$REPO/config/domain.env"
-
-              cycle="$CYCLE"
-              hours="$FORECAST_HOURS"
-              gfs_cycle_valid "$cycle" || die "Invalid cycle: $cycle"
-              [[ "$hours" =~ ^(6|24|48|72|168)$ ]] || die "Invalid forecast length: $hours"
-
-              ymd="${cycle:0:8}"
-              hh="${cycle:8:2}"
-              start_date=$(date -u -d "$ymd $hh:00:00" +%Y-%m-%d_%H:%M:%S)
-              end_date=$(date -u -d "$ymd $hh:00:00 + $hours hours" +%Y-%m-%d_%H:%M:%S)
-              start_year=$(date -u -d "$ymd $hh:00:00" +%Y)
-              start_month=$(date -u -d "$ymd $hh:00:00" +%m)
-              start_day=$(date -u -d "$ymd $hh:00:00" +%d)
-              start_hour="$hh"
-              end_year=$(date -u -d "$ymd $hh:00:00 + $hours hours" +%Y)
-              end_month=$(date -u -d "$ymd $hh:00:00 + $hours hours" +%m)
-              end_day=$(date -u -d "$ymd $hh:00:00 + $hours hours" +%d)
-              end_hour=$(date -u -d "$ymd $hh:00:00 + $hours hours" +%H)
-
-              export REPO CYCLE="$cycle" FORECAST_HOURS="$hours"
-              data_dir="$REPO/gfs-data/$cycle"
-              mkdir -p "$data_dir"
-              for fhr in $(seq 0 3 "$hours"); do
-                download_gfs_file "$cycle" "$fhr" "$data_dir"
-                if (( fhr < hours )); then sleep "$GFS_REQUEST_PAUSE"; fi
-              done
-
-              wps_work=$(mktemp -d)
-              wrf_work=$(mktemp -d)
-              trap "rm -rf \"$wps_work\" \"$wrf_work\"" EXIT
-              cd "$wps_work"
-              mkdir -p geogrid metgrid
-              cp /opt/WPS/geogrid/GEOGRID.TBL.ARW geogrid/GEOGRID.TBL
-              cp /opt/WPS/metgrid/METGRID.TBL.ARW metgrid/METGRID.TBL
-              cp /opt/WPS/ungrib/Variable_Tables/Vtable.GFS Vtable
-              ln -s "$REPO/static/geo_em.d01.nc" geo_em.d01.nc
-
-              python3 - "$data_dir" "$cycle" "$hours" <<PY
-              import os, sys
-              from pathlib import Path
-              folder, cycle, hours = sys.argv[1], sys.argv[2], int(sys.argv[3])
-              hh = cycle[8:10]
-              for i, fhr in enumerate(range(0, hours + 1, 3)):
-                  name = f"gfs.t{hh}z.pgrb2.0p25.f{fhr:03d}.grib2"
-                  src = Path(folder) / name
-                  if not src.is_file() or src.stat().st_size == 0:
-                      raise SystemExit(f"Missing GFS input: {src}")
-                  n = i
-                  suffix = ""
-                  for _ in range(3):
-                      suffix = chr(65 + n % 26) + suffix
-                      n //= 26
-                  os.symlink(src, f"GRIBFILE.{suffix}")
-              PY
-
-              START_DATE="$start_date"
-              END_DATE="$end_date"
-              render "$REPO/config/namelist.wps.template" namelist.wps
-              /opt/WPS/ungrib.exe > ungrib.log 2>&1 || { tail -n 120 ungrib.log; die "ungrib failed"; }
-              grep -q "Successful completion of ungrib" ungrib.log || { tail -n 120 ungrib.log; die "ungrib did not complete successfully"; }
-              /opt/WPS/metgrid.exe > metgrid.log 2>&1 || { tail -n 120 metgrid.log; die "metgrid failed"; }
-              grep -q "Successful completion of metgrid" metgrid.log || { tail -n 120 metgrid.log; die "metgrid did not complete successfully"; }
-
-              first_met=$(find "$wps_work" -maxdepth 1 -name "met_em.d01.*.nc" -type f | sort | head -n1)
-              [[ -n "$first_met" ]] || die "No met_em files were created"
-              read -r NUM_METGRID_LEVELS NUM_METGRID_SOIL_LEVELS < <(python3 - "$first_met" <<PY
-              import sys
-              from netCDF4 import Dataset
-              with Dataset(sys.argv[1]) as ds:
-                  print(len(ds.dimensions["num_metgrid_levels"]), len(ds.dimensions["num_st_layers"]))
-              PY
-              )
-
-              RUN_HOURS="$hours"
-              HISTORY_INTERVAL="$HISTORY_INTERVAL"
-              BC_INTERVAL_S=10800
-              export START_YEAR="$start_year" START_MONTH="$start_month" START_DAY="$start_day" START_HOUR="$start_hour"
-              export END_YEAR="$end_year" END_MONTH="$end_month" END_DAY="$end_day" END_HOUR="$end_hour"
-              export RUN_HOURS HISTORY_INTERVAL BC_INTERVAL_S
-              export NUM_METGRID_LEVELS NUM_METGRID_SOIL_LEVELS
-              export DX E_WE E_SN E_VERT TIME_STEP REF_LAT REF_LON TRUELAT1 TRUELAT2
-
-              cd "$wrf_work"
-              cp "$REPO/config/namelist.input.template" namelist.input.template
-              render "$REPO/config/namelist.input.template" namelist.input
-              cp "$wps_work"/met_em.d01.*.nc .
-              ln -s /opt/WRF/main/real.exe real.exe
-              ln -s /opt/WRF/main/wrf.exe wrf.exe
-              ulimit -s unlimited
-              rm -f rsl.out.* rsl.error.*
-              mpirun --allow-run-as-root -np "$WRF_NTASKS" ./real.exe > real.log 2>&1 || { tail -n 160 real.log; tail -n 160 rsl.out.0000 2>/dev/null || true; die "real.exe failed"; }
-              grep -h -q "SUCCESS COMPLETE REAL_EM INIT" real.log rsl.out.* 2>/dev/null || { tail -n 160 real.log; tail -n 160 rsl.out.0000 2>/dev/null || true; die "real.exe did not report successful completion"; }
-              rm -f rsl.out.* rsl.error.*
-              mpirun --allow-run-as-root -np "$WRF_NTASKS" ./wrf.exe > wrf.log 2>&1 || { tail -n 200 wrf.log; tail -n 200 rsl.out.0000 2>/dev/null || true; die "wrf.exe failed"; }
-              grep -h -q "SUCCESS COMPLETE WRF" wrf.log rsl.out.* 2>/dev/null || { tail -n 200 wrf.log; tail -n 200 rsl.out.0000 2>/dev/null || true; die "wrf.exe did not report successful completion"; }
-
-              out="$REPO/output/$cycle"
-              mkdir -p "$out"
-              cp wrfout_d01_* "$out/"
-              cp real.log wrf.log rsl.out.* rsl.error.* "$out/" 2>/dev/null || true
-              cp "$wps_work/ungrib.log" "$wps_work/metgrid.log" "$out/"
-              echo "Forecast completed: cycle=$cycle hours=$hours"
-            '
+            "$IMAGE" bash /work/scripts/run_forecast.sh
 
       - name: Upload forecast output
         uses: actions/upload-artifact@v4
