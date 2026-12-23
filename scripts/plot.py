@@ -164,7 +164,7 @@ def plot_fcst(files, outdir, cycle):
         decorate(ax, lon, lat, hgt, land)
         fig.colorbar(mesh, ax=ax, shrink=0.8, pad=0.02)
         valid = d["times"][i]
-        ax.set_title(f"{title}{' (observed)' if i == 0 and key in observed else ''}\nWRF {dxkm:g} km | HRRR init {cycle[:8]} {cycle[8:]}Z | "
+        ax.set_title(f"{title}{' (observed)' if i == 0 and key in observed else ''}\nWRF {dxkm:g} km | GFS init {cycle[:8]} {cycle[8:]}Z | "
                      f"+{i:02d} h | valid {valid:%Y-%m-%d %H:%M} UTC", fontsize=9)
         fig.tight_layout()
         fig.savefig(os.path.join(outdir, f"{key}_f{i:02d}.png"))
@@ -215,7 +215,7 @@ def plot_fcst(files, outdir, cycle):
 INDEX_HTML = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WRF Southern California</title>
+<title>FSCWRF Southwest U.S.</title>
 <style>
   body{font:15px/1.4 system-ui,sans-serif;max-width:900px;margin:0 auto;padding:12px}
   h1{font-size:20px;margin:4px 0}
@@ -224,7 +224,8 @@ INDEX_HTML = """<!doctype html>
   input[type=range]{flex:1;min-width:160px}
   img{width:100%;height:auto;border:1px solid #ddd}
 </style>
-<h1>WRF Southern California</h1>
+<h1>FSCWRF Southwest U.S.</h1>
+<p><a href="live.html">Live run</a> · <a href="map/">Interactive forecast map</a></p>
 <div id="meta"></div>
 <div class="row"><select id="var"></select><input type="range" id="hr" min="0" value="0"><span id="lab"></span></div>
 <img id="img" alt="forecast map">
@@ -233,7 +234,7 @@ const D = __DATA__;
 const sel = document.getElementById('var'), rng = document.getElementById('hr'),
       img = document.getElementById('img'), lab = document.getElementById('lab');
 document.getElementById('meta').textContent =
-  D.dx + ' km WRF, initialised from the HRRR ' + D.cycle + ' cycle. Experimental, not an official forecast.';
+  D.dx + ' km WRF, initialised from the GFS ' + D.cycle + ' cycle. Experimental, not an official forecast.';
 D.vars.forEach(v => sel.add(new Option(v.label, v.key)));
 rng.max = D.hours.length - 1;
 function show() {
