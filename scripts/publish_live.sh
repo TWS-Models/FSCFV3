@@ -7,6 +7,8 @@ set -uo pipefail
 : "${IMAGE:?IMAGE is required}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 FORECAST_HOURS=${FORECAST_HOURS:-168}
+source "$PWD/config/domain.env"
+FRAME_HOURS=$((HISTORY_INTERVAL / 60))
 ROOT=$PWD
 LOG="$ROOT/run/wrf/rsl.error.0000"
 mkdir -p "$ROOT/live_out"
@@ -46,8 +48,8 @@ while true; do
   mkdir -p /tmp/fscwrf-pub/map
   cp "$ROOT"/live_out/*.png /tmp/fscwrf-pub/ 2>/dev/null || true
   cp "$ROOT"/live_out/map/*.png "$ROOT"/live_out/map/layers.json /tmp/fscwrf-pub/map/ 2>/dev/null || true
-  printf '{"stage":"%s","percent":%d,"frames":%d,"updated":%d,"run":"%s"}\n' \
-    "$stage" "$pct" "$done_frames" "$(date +%s)" "${GITHUB_RUN_NUMBER:-0}" > /tmp/fscwrf-pub/status.json
+  printf '{"stage":"%s","percent":%d,"frames":%d,"frame_hours":%d,"updated":%d,"run":"%s"}\n' \
+    "$stage" "$pct" "$done_frames" "$FRAME_HOURS" "$(date +%s)" "${GITHUB_RUN_NUMBER:-0}" > /tmp/fscwrf-pub/status.json
   touch /tmp/fscwrf-pub/.nojekyll
   git -C /tmp/fscwrf-pub init -q -b live
   git -C /tmp/fscwrf-pub add -A
