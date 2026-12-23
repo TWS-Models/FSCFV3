@@ -54,7 +54,8 @@ gfs_latest_available_cycle() {
       echo "$candidate"
       return 0
     fi
-    candidate=$(date -u -d "${candidate:0:8} ${candidate:8:2}:00:00 - 6 hours" +%Y%m%d%H)
+    candidate_epoch=$(date -u -d "${candidate:0:8} ${candidate:8:2}:00:00" +%s)
+    candidate=$(date -u -d "@$((candidate_epoch - 6 * 3600))" +%Y%m%d%H)
   done
   echo "No completed GFS cycle with f000 and f$(printf '%03d' "$hours") found in the last 4 days." >&2
   return 1
