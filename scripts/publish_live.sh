@@ -34,9 +34,12 @@ while true; do
     if (( ${#files[@]} > done_frames )); then
       if docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$ROOT":/work "$IMAGE" \
         python3 /work/scripts/plot.py fcst --cycle "$CYCLE" --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}"; then
-        done_frames=${#files[@]}
-        docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$ROOT":/work "$IMAGE" \
-          python3 /work/scripts/tiles.py /work/live_out/map "${files[@]/#//work/run/wrf/}" || echo "FSCWRF live map generation failed; will retry"
+        if docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$ROOT":/work "$IMAGE" \
+          python3 /work/scripts/tiles.py /work/live_out/map "${files[@]/#//work/run/wrf/}"; then
+          done_frames=${#files[@]}
+        else
+          echo "FSCWRF live map generation failed; will retry"
+        fi
       fi
     fi
   fi
