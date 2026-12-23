@@ -18,7 +18,9 @@ gfs_cycle_valid "$CYCLE" || die "Invalid GFS cycle: $CYCLE"
 ymd=${CYCLE:0:8}
 hh=${CYCLE:8:2}
 start_epoch=$(date -u -d "$ymd $hh:00:00" +%s)
-end_epoch=$(date -u -d "$ymd $hh:00:00 + $FORECAST_HOURS hours" +%s)
+# Add forecast duration arithmetically. Passing "+ N hours" in the same
+# date string can be parsed as a timezone offset and shift WPS dates.
+end_epoch=$((start_epoch + FORECAST_HOURS * 3600))
 START_DATE=$(date -u -d "@$start_epoch" +%Y-%m-%d_%H:%M:%S)
 END_DATE=$(date -u -d "@$end_epoch" +%Y-%m-%d_%H:%M:%S)
 START_YEAR=$(date -u -d "@$start_epoch" +%Y)
