@@ -27,7 +27,7 @@ function show() {
   const f = String($('hr').value).padStart(2, '0');
   $('img').src = BASE + $('var').value + '_f' + f + '.png?v=' + S.updated;
   $('img').hidden = false;
-  $('lab').textContent = 'Forecast hour +' + Number(f);
+  $('lab').textContent = 'Forecast hour +' + Number(f) * (S.frame_hours || 1);
 }
 async function refresh() {
   try {
