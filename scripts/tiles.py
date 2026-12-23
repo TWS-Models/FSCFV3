@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """wrfout -> transparent Web-Mercator PNG layers + layers.json.  tiles.py OUTDIR WRFOUT..."""
-import json, os, re, shutil, sys, time, warnings
+import datetime as dt, json, os, re, shutil, sys, time, warnings
 import numpy as np, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt, matplotlib.tri as mtri
@@ -232,6 +232,7 @@ def main(outdir, files):
     layers = json.load(open(index))["layers"] if os.path.exists(index) else {}
     hist = []
     observed = json.load(open(index)).get("observed", []) if os.path.exists(index) else []
+    cycle_dt = dt.datetime.strptime(re.sub(r"\D", "", cycle)[:10], "%Y%m%d%H")
     shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../web/map.html"), f"{outdir}/index.html")
     def save(name, val, lo, hi, cmap, hide, h):
         img = mtri.LinearTriInterpolator(tri, np.nan_to_num(val, nan=-9e9).ravel())(gx, gy).filled(-9e9)
@@ -241,16 +242,22 @@ def main(outdir, files):
             img = np.where(img > -1e8, score.argmax(0), -9e9)
         rgba = plt.get_cmap(cmap)(np.clip((img-lo)/(hi-lo), 0, 1))
         rgba[..., 3] = (img > -1e8) & (True if hide is None else img >= hide)
-        L = layers.setdefault(name, {"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), "lo": lo, "hi": hi, "hours": []})
-        L["hours"] += [] if h in L["hours"] else [h]; plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
-    for h, f in enumerate(files):  # one wrfout file per forecast hour
-        done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished hour
-        if os.path.exists(done):
-            hist.append(dict(np.load(done))); continue
+        L = layers.setdefault(name, {"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), "lo": lo, "hi": hi, "hours": [], "leads": {}})
+        L["hours"] += [] if h in L["hours"] else [h]
+        L.setdefault("leads", {})[str(h)] = lead
+        plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
+    for h, f in enumerate(files):  # one wrfout file per history output time
         with Dataset(f) as ds:
+            stamp = b"".join(ds["Times"][0]).decode()
+            valid_dt = dt.datetime.strptime(stamp, "%Y-%m-%d_%H:%M:%S")
+            lead = int(round((valid_dt - cycle_dt).total_seconds() / 3600))
             out, acc = fields(ds)
             if h == 0:
                 observed = observe(ds, out)
+        done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished frame
+        if os.path.exists(done):
+            hist.append(dict(np.load(done)))
+            continue
         hist.append(acc)
         for name, spec in out.items():
             save(name, *spec, h)
