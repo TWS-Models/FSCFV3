@@ -104,6 +104,23 @@ export DX E_WE E_SN E_VERT TIME_STEP REF_LAT REF_LON TRUELAT1 TRUELAT2
 cd "$wrf_work"
 render "$REPO/config/namelist.input.template" namelist.input
 cp "$wps_work"/met_em.d01.*.nc .
+# WRF runtime static data tables must be present in the run directory.
+# The executables do not automatically read these from /opt/WRF/run.
+wrf_table_dir=/opt/WRF/run
+[[ -d "$wrf_table_dir" ]] || die "WRF runtime table directory is missing: $wrf_table_dir"
+table_count=0
+for table in "$wrf_table_dir"/*; do
+  [[ -f "$table" ]] || continue
+  name=$(basename "$table")
+  # Keep the freshly rendered namelist and generated input files local.
+  [[ "$name" == "namelist.input" ]] && continue
+  [[ -e "$name" || -L "$name" ]] && continue
+  ln -s "$table" "$name"
+  ((table_count += 1))
+done
+[[ -e LANDUSE.TBL ]] || die "LANDUSE.TBL is missing from $wrf_table_dir"
+echo "Linked $table_count WRF runtime data files; LANDUSE.TBL is present."
+
 ln -s /opt/WRF/main/real.exe real.exe
 ln -s /opt/WRF/main/wrf.exe wrf.exe
 ulimit -s unlimited
