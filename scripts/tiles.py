@@ -247,17 +247,17 @@ def main(outdir, files):
         L.setdefault("leads", {})[str(h)] = lead
         plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
     for h, f in enumerate(files):  # one wrfout file per history output time
+        done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished frame
         with Dataset(f) as ds:
             stamp = b"".join(ds["Times"][0]).decode()
             valid_dt = dt.datetime.strptime(stamp, "%Y-%m-%d_%H:%M:%S")
             lead = int(round((valid_dt - cycle_dt).total_seconds() / 3600))
+            if os.path.exists(done):
+                hist.append(dict(np.load(done)))
+                continue
             out, acc = fields(ds)
             if h == 0:
                 observed = observe(ds, out)
-        done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished frame
-        if os.path.exists(done):
-            hist.append(dict(np.load(done)))
-            continue
         hist.append(acc)
         for name, spec in out.items():
             save(name, *spec, h)
