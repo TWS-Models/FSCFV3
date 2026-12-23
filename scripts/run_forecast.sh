@@ -41,9 +41,13 @@ for fhr in $(seq 0 3 "$FORECAST_HOURS"); do
   if (( fhr < FORECAST_HOURS )); then sleep "$GFS_REQUEST_PAUSE"; fi
 done
 
-wps_work=$(mktemp -d)
-wrf_work=$(mktemp -d)
-trap 'rm -rf "$wps_work" "$wrf_work"' EXIT
+# Keep the active run in stable paths so the host-side publisher can read
+# WRF output and logs while the model is running.
+run_root="$REPO/run"
+rm -rf "$run_root"
+wps_work="$run_root/wps"
+wrf_work="$run_root/wrf"
+mkdir -p "$wps_work" "$wrf_work"
 
 # WPS: decode GRIB2 and interpolate onto the pre-generated FSCWRF domain.
 cd "$wps_work"
@@ -155,4 +159,15 @@ output="$REPO/output/$CYCLE"
 cp wrfout_d01_* "$output/"
 cp real.log wrf.log rsl.out.* rsl.error.* "$output/" 2>/dev/null || true
 cp "$wps_work/ungrib.log" "$wps_work/metgrid.log" "$output/"
-echo "FSCWRF forecast completed: cycle=$CYCLE hours=$FORECAST_HOURS"
+
+# Build the completed forecast website: forecast-hour plots and interactive
+# Web-Mercator layers (including simulated composite radar reflectivity).
+site="$output/site"
+mkdir -p "$site"
+shopt -s nullglob
+wrfout_files=("$wrf_work"/wrfout_d01_*)
+(( ${#wrfout_files[@]} > 0 )) || die "WRF completed without producing wrfout files"
+python3 "$REPO/scripts/plot.py" fcst --wrfout "${wrfout_files[@]}" --outdir "$site" --cycle "$CYCLE"
+python3 "$REPO/scripts/tiles.py" "$site/map" "${wrfout_files[@]}"
+cp "$REPO/web/live.html" "$site/live.html"
+echo "FSCWRF forecast and website generated: cycle=$CYCLE hours=$FORECAST_HOURS"
