@@ -3,7 +3,7 @@ name: FV3 container preflight
 on:
   workflow_dispatch:
   push:
-    branches: [fv3-migration]
+    branches: [main]
     paths:
       - ".github/workflows/fv3-container-preflight.yml"
 
