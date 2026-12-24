@@ -52,7 +52,13 @@ jobs:
           run-id: ${{ env.BUILD_RUN_ID }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify FV3 executables
+      - name: Clone matching SRW runtime environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch ufs-srw-v3.0.0 https://github.com/ufs-community/ufs-srweather-app.git srw
+
+      - name: Verify FV3 executables and shared libraries
         shell: bash
         run: |
           set -euo pipefail
@@ -63,16 +69,18 @@ jobs:
           docker pull "$SRW_IMAGE"
           docker run --rm \
             -v "$GITHUB_WORKSPACE/fv3-exec:/exec:ro" \
+            -v "$GITHUB_WORKSPACE/srw:/work:ro" \
             --entrypoint /bin/bash "$SRW_IMAGE" -lc '
               set -euo pipefail
-              source /work/does-not-exist 2>/dev/null || true
-              source /opt/spack-stack/spack-stack-1.9.2/lmod/lmod/init/bash 2>/dev/null || true
-              source /etc/profile.d/lmod.sh 2>/dev/null || true
-              source /opt/spack-stack/lmod/lmod/init/bash 2>/dev/null || true
+              source /work/etc/lmod-setup.sh linux
               SPACK_MODS=/opt/spack-stack/spack-stack-1.9.2/envs/ufs-wm-env/install/modulefiles
-              module use "$SPACK_MODS" 2>/dev/null || true
+              module use "$SPACK_MODS"
               [ ! -d "$SPACK_MODS/Core" ] || module use "$SPACK_MODS/Core"
-              source /work/does-not-exist 2>/dev/null || true
+              for m in stack-gcc stack-openmpi cmake jasper zlib libpng netcdf-c netcdf-fortran parallelio esmf fms bacio crtm g2 g2tmpl ip sp w3emc gftl-shared mapl nemsio sfcio sigio w3nco wrf-io; do
+                module load "$m" >/dev/null 2>&1 || true
+              done
+              echo "=== Loaded module environment ==="
+              module list 2>&1 || true
               echo "=== Dynamic library resolution for ufs_model ==="
               ldd /exec/ufs_model | tee /tmp/ufs-ldd.txt
               if grep -q "not found" /tmp/ufs-ldd.txt; then
