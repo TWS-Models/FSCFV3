@@ -33,35 +33,35 @@ jobs:
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/* /tmp/*
 
-      - name: Install Apptainer
+      - name: Verify Docker runner support
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y apptainer
-          apptainer version
+          docker version
+          docker info --format 'Docker server: {{.ServerVersion}}'
 
       - name: Pull pinned NOAA GNU build environment
         shell: bash
         env:
-          SRW_CONTAINER: docker://noaaepic/rocky9-gcc13.3.1-spack-stack:v1.9.2-ufs-wm-srw
+          SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack:v1.9.2-ufs-wm-srw
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/apptainer-cache"
-          export APPTAINER_CACHEDIR="$RUNNER_TEMP/apptainer-cache"
-          apptainer pull "$RUNNER_TEMP/srw-gnu-stack.sif" "$SRW_CONTAINER"
+          docker pull "$SRW_IMAGE"
           echo "=== Container metadata ==="
-          apptainer inspect "$RUNNER_TEMP/srw-gnu-stack.sif"
+          docker image inspect "$SRW_IMAGE" --format 'ID={{.Id}} OS={{.Os}} ARCH={{.Architecture}}'
           echo "=== Container size ==="
-          du -h "$RUNNER_TEMP/srw-gnu-stack.sif"
+          docker image inspect "$SRW_IMAGE" --format '{{.Size}}' | awk '{printf "%.2f GiB\\n", $1/1024/1024/1024}'
           echo "=== Remaining runner capacity ==="
           df -hT /
 
       - name: Verify compiler toolchain inside container
         shell: bash
+        env:
+          SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack:v1.9.2-ufs-wm-srw
         run: |
           set -euo pipefail
-          apptainer exec "$RUNNER_TEMP/srw-gnu-stack.sif" bash -lc '
+          docker run --rm --entrypoint /bin/bash "$SRW_IMAGE" -lc '
+            set -e
             echo "Compiler:"
             gcc --version | head -n 1
             echo "Fortran compiler:"
