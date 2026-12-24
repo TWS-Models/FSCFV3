@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-srw:
-    name: Build pinned UFS SRW v3.0.0
+    name: Inspect and build pinned UFS SRW v3.0.0
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:
@@ -36,7 +36,6 @@ jobs:
           done
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/* /tmp/*
-          echo "Disk after cleanup:"
           df -hT /
 
       - name: Pull verified NOAA GNU build image
@@ -44,30 +43,50 @@ jobs:
         run: |
           set -euo pipefail
           docker pull "$SRW_IMAGE"
-          echo "Pinned image:"
           docker image inspect "$SRW_IMAGE" --format 'ID={{.Id}} OS={{.Os}} ARCH={{.Architecture}}'
-          echo "Disk after image pull:"
           df -hT /
           available_bytes=$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')
           if [ "$available_bytes" -lt $((70 * 1024 * 1024 * 1024)) ]; then
-            echo "::error::Less than 70 GiB remains after pulling the build image; stopping before the large build."
+            echo "::error::Less than 70 GiB remains after pulling the build image."
             exit 1
           fi
 
-      - name: Clone pinned SRW release
+      - name: Clone pinned SRW release and externals
         shell: bash
         run: |
           set -euo pipefail
           git clone --depth 1 --branch "$SRW_TAG" https://github.com/ufs-community/ufs-srweather-app.git srw
           cd srw
-          echo "SRW release:"
           git describe --tags --always
-          echo "Checking out release-pinned external components..."
           if ! command -v python >/dev/null 2>&1; then
             sudo ln -s "$(command -v python3)" /usr/local/bin/python
           fi
           ./manage_externals/checkout_externals
-          echo "External checkout complete."
+
+      - name: Inspect container module environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/srw:/work" \
+            -w /work \
+            --entrypoint /bin/bash \
+            "$SRW_IMAGE" -lc '
+              set -e
+              echo "=== Lmod locations ==="
+              command -v module || true
+              echo "LMOD_PKG=${LMOD_PKG:-unset}"
+              echo "MODULEPATH=${MODULEPATH:-unset}"
+              echo "=== Module initialization ==="
+              source etc/lmod-setup.sh linux
+              echo "MODULEPATH after setup: $MODULEPATH"
+              echo "=== Available compiler/MPI/science modules ==="
+              module -t avail 2>&1 | grep -Ei "gcc|openmpi|mpi|cmake|netcdf|esmf|fms|jasper|parallelio|bacio|crtm|g2tmpl|w3emc|stack" || true
+              echo "=== Candidate module trees ==="
+              find /opt /usr /apps -type d -path "*/modulefiles/*" 2>/dev/null | head -n 100 || true
+              echo "=== Existing SRW modulefiles in image ==="
+              find /opt -type f -name "build_*_gnu.lua" -o -name "srw_common.lua" 2>/dev/null | head -n 50 || true
+            '
 
       - name: Build UFS SRW inside NOAA GNU container
         shell: bash
@@ -82,22 +101,17 @@ jobs:
             --entrypoint /bin/bash \
             "$SRW_IMAGE" -lc '
               set -euo pipefail
-              echo "Starting official SRW container build..."
-              ./devbuild.sh --bin-dir=bin --platform=container --compiler=gnu 2>&1 | tee log.devbuild.txt
-              echo "Build command completed."
-              echo "Executable files:"
-              find bin -maxdepth 3 -type f -perm /111 -print
-              test -d bin
-              test -n "$(find bin -maxdepth 3 -type f -perm /111 -print -quit)"
+              echo "The platform module must be configured before this build step can run."
+              echo "See the preceding module-environment diagnostic."
+              exit 78
             '
 
-      - name: Upload build log and executables
+      - name: Upload diagnostic and build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fscfv3-srw-v3.0.0-build
+          name: fscfv3-srw-v3.0.0-build-diagnostics
           path: |
             srw/log.devbuild.txt
-            srw/bin/**
           if-no-files-found: warn
           retention-days: 7
