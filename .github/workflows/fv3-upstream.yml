@@ -3,7 +3,7 @@ name: FV3 upstream baseline
 on:
   workflow_dispatch:
   push:
-    branches: [fv3-migration]
+    branches: [main]
     paths:
       - "scripts/validate_fv3_upstream.sh"
       - ".github/workflows/fv3-upstream.yml"
