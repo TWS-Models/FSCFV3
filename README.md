@@ -1,39 +1,42 @@
-# FSCWRF — Southwest U.S. Forecast Model
+# FSCFV3 — Southwest U.S. FV3 Regional Forecast Model
 
-FSCWRF is a separate WRF-ARW regional modeling project based on selected SCWRF infrastructure. It is designed for a 13 km Southwest U.S. domain and four GFS-initialized cycles per day (00Z, 06Z, 12Z, 18Z).
+FSCFV3 is the FV3-LAM successor to FSCWRF. The project is migrating from the WRF-ARW/WPS pipeline to NOAA's Unified Forecast System (UFS) Short-Range Weather Application and its regional Finite-Volume Cubed-Sphere (FV3-LAM) model.
 
 ## Target configuration
 
-- Domain: Southwest United States
-- Projection: Lambert conformal
-- Grid spacing: 13,000 m
-- Forecast cycles: 00Z, 06Z, 12Z, 18Z
+- Regional domain: Southwest United States and adjacent eastern Pacific waters
 - Forecast length: 168 hours (7 days)
-- Driver: NOAA GFS GRIB2 initial and lateral boundary conditions
-- Model: WRF-ARW
+- Initialization: GFS 0.25-degree GRIB2
+- Lateral boundary conditions: GFS through forecast hour 168
+- GFS cycles: 00Z, 06Z, 12Z, and 18Z
+- Boundary interval target: 3 hours
+- Delivery targets: GitHub Pages, forecast-hour imagery, interactive map layers, and live progress on the `live` branch
 
-This is a regional WRF forecast driven by GFS, not the operational global GFS model. It will not provide global coverage or automatically inherit GFS forecast skill. Long-range regional WRF forecasts require careful validation and may develop substantial drift.
+GFS provides the regional model's initial conditions and evolving lateral boundaries. FV3-LAM then integrates the atmosphere within the regional domain; it is not a global GFS forecast and does not automatically inherit GFS forecast skill. The seven-day regional integration is experimental and will require stability, boundary, restart, and forecast-drift validation.
 
-## Development status
+## Migration status
 
-The repository is being separated from SCWRF's HRRR-specific workflow. GFS boundaries are read every 3 hours from f000 through f168.
+**In progress — FV3 is not running yet.** The `fv3-migration` branch is the migration workspace. The existing `main` branch remains the WRF-based implementation and is intentionally unchanged.
 
-The downloader uses NOAA NOMADS to request a regional GRIB2 subset rather than downloading the full global GFS files. The default subset is 125°W–94°W and 20°N–49°N, with a 10-second pause between requests. Forecast output is rendered into forecast-hour plots and interactive Web-Mercator map layers, then deployed to GitHub Pages. During a run, progress and completed frames are pushed to the repository's `live` branch, matching the SCWRF live-publishing pattern. End-to-end WPS/WRF execution and long-range forecast quality still require validation.
+The migration baseline is the public UFS SRW application release `ufs-srw-v3.0.0`, with its pinned external dependencies recorded in [docs/FV3_MIGRATION.md](docs/FV3_MIGRATION.md). The next engineering milestone is to reproduce an official short SRW test case in a reproducible Linux build environment before adapting it to the Southwest domain and the experimental 168-hour target.
 
-## Website publishing
+The existing WRF-specific Dockerfile, WPS preprocessing, `real.exe`/`wrf.exe` execution, and WRF NetCDF visualization code are not yet an FV3 pipeline and must be replaced or adapted before this branch can produce an FV3 forecast.
 
-- Completed forecast: [FSCWRF GitHub Pages](https://temeculaweatherteen.github.io/FSCWRF/)
-- Live run: `/live.html`
-- Interactive map: `/map/`
-- The reflectivity layer is simulated WRF composite reflectivity, not an observed NEXRAD product.
-- Enable Pages once in **Settings → Pages → Build and deployment → Source → GitHub Actions**.
+## Existing delivery design to preserve
 
-### Physics approach
+- GitHub Pages forecast website
+- Live run page and progress publishing through the `live` branch
+- Forecast-hour plots and interactive Web-Mercator map tiles
+- Parallel GFS GRIB2 download and validation where compatible with SRW input staging
 
-The WRF physics are being configured to approximate the GFS v16 family where WRF has comparable schemes: Thompson microphysics, RRTMG radiation, the GFS scale-aware SAS cumulus option, the MYNN surface layer, Noah-MP land surface, and MYNN boundary-layer turbulence as an approximation to GFS's TKE-EDMF treatment. This is not an exact port of GFS physics or its FV3 dynamical core. WRF's vertical coordinate, dynamics, and physics implementation remain different.
+## Upstream references
 
-Static WPS geography must be generated for the FSCWRF domain; SCWRF's Southern California `geo_em.d01.nc` must not be reused.
+- [UFS SRW App v3.0.0 source](https://github.com/ufs-community/ufs-srweather-app/tree/ufs-srw-v3.0.0)
+- [UFS SRW v3.0.0 user guide](https://ufs-srweather-app.readthedocs.io/en/release-public-v3.0.0/)
+- [UFS Weather Model](https://github.com/ufs-community/ufs-weather-model)
+- [UFS_UTILS](https://github.com/NOAA-EPIC/UFS_UTILS)
+- [Unified Post Processor (UPP)](https://github.com/NOAA-EMC/UPP)
 
 ## Acknowledgment
 
-FSCWRF reuses selected infrastructure and visualization code from [SCWRF](https://github.com/TemeculaWeatherTeen/SCWRF).
+The project originated from selected infrastructure and visualization code in [SCWRF](https://github.com/TemeculaWeatherTeen/SCWRF).
