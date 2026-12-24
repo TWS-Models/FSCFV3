@@ -99,30 +99,34 @@ jobs:
           find modulefiles -maxdepth 1 -type f -name "build_*.lua" -print | sort
           CONTAINER_SCRIPT
 
+      - name: Check out FSCFV3
+        uses: actions/checkout@v4
+        with:
+          path: fscfv3
+
       - name: Build UFS SRW inside NOAA GNU container
         shell: bash
         run: |
           set -euo pipefail
-          cd "$GITHUB_WORKSPACE/srw"
+          cp fscfv3/scripts/build_srw.sh srw/build_srw.sh
           docker run --rm \
-            --cpus 4 \
-            --memory 14g \
             -v "$GITHUB_WORKSPACE/srw:/work" \
             -w /work \
             --entrypoint /bin/bash \
-            "$SRW_IMAGE" -lc '
-              set -euo pipefail
-              echo "The platform module must be configured before this build step can run."
-              echo "See the preceding module-environment diagnostic."
-              exit 78
-            '
+            "$SRW_IMAGE" build_srw.sh
 
-      - name: Upload diagnostic and build logs
+      - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fscfv3-srw-v3.0.0-build-diagnostics
-          path: |
-            srw/log.devbuild.txt
+          path: srw/log.*
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Upload executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: fscfv3-srw-v3.0.0-exec
+          path: srw/exec/
+          retention-days: 3
