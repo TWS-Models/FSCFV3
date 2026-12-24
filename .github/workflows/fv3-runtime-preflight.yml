@@ -49,7 +49,7 @@ jobs:
           name: fscfv3-srw-v3.0.0-exec
           path: fv3-exec
           repository: ${{ github.repository }}
-          run-id: ${{ env.BUILD_RUN_ID }}
+          run-id: ${{ inputs.build_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Clone matching SRW runtime environment
