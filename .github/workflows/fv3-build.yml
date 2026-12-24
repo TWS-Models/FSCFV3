@@ -1,0 +1,103 @@
+name: FV3 build (UFS SRW)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fscfv3-srw-build
+  cancel-in-progress: false
+
+jobs:
+  build-srw:
+    name: Build pinned UFS SRW v3.0.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack@sha256:38356e10a4b29348fa14ca27ec7dd20e3bd13acb9f3ade60da9d85b7dddcc75b
+      SRW_TAG: ufs-srw-v3.0.0
+    steps:
+      - name: Reclaim unused runner disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/share/boost \
+            /usr/local/lib/node_modules \
+            /usr/local/share/powershell \
+            /usr/local/julia*
+          do
+            if [ -e "$path" ]; then sudo rm -rf -- "$path"; fi
+          done
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/* /tmp/*
+          echo "Disk after cleanup:"
+          df -hT /
+
+      - name: Pull verified NOAA GNU build image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$SRW_IMAGE"
+          echo "Pinned image:"
+          docker image inspect "$SRW_IMAGE" --format 'ID={{.Id}} OS={{.Os}} ARCH={{.Architecture}}'
+          echo "Disk after image pull:"
+          df -hT /
+          available_bytes=$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')
+          if [ "$available_bytes" -lt $((70 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::Less than 70 GiB remains after pulling the build image; stopping before the large build."
+            exit 1
+          fi
+
+      - name: Clone pinned SRW release
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$SRW_TAG" https://github.com/ufs-community/ufs-srweather-app.git srw
+          cd srw
+          echo "SRW release:"
+          git describe --tags --always
+          echo "Checking out release-pinned external components..."
+          if ! command -v python >/dev/null 2>&1; then
+            sudo ln -s "$(command -v python3)" /usr/local/bin/python
+          fi
+          ./manage_externals/checkout_externals
+          echo "External checkout complete."
+
+      - name: Build UFS SRW inside NOAA GNU container
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/srw"
+          docker run --rm \
+            --cpus 4 \
+            --memory 14g \
+            -v "$GITHUB_WORKSPACE/srw:/work" \
+            -w /work \
+            --entrypoint /bin/bash \
+            "$SRW_IMAGE" -lc '
+              set -euo pipefail
+              echo "Starting official SRW container build..."
+              ./devbuild.sh --bin-dir=bin --platform=container --compiler=gnu 2>&1 | tee log.devbuild.txt
+              echo "Build command completed."
+              echo "Executable files:"
+              find bin -maxdepth 3 -type f -perm /111 -print
+              test -d bin
+              test -n "$(find bin -maxdepth 3 -type f -perm /111 -print -quit)"
+            '
+
+      - name: Upload build log and executables
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fscfv3-srw-v3.0.0-build
+          path: |
+            srw/log.devbuild.txt
+            srw/bin/**
+          if-no-files-found: warn
+          retention-days: 7
