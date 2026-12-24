@@ -38,3 +38,5 @@ jobs:
           lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
           echo
           echo "This is a capacity probe only; it does not compile or run FV3."
+
+# Trigger a fresh validation after adding this workflow.
