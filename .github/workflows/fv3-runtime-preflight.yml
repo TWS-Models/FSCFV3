@@ -104,31 +104,71 @@ jobs:
               echo "FV3 executable shared-library check passed."
             '
 
-      - name: Download official SRW v3.0.0 12-hour case data
+          # The 15+ GiB build image is no longer needed; reclaim its layers before staging case data.
+          docker image rm "$SRW_IMAGE" || true
+          docker system df || true
+          echo "=== Disk after removing build image ==="
+          df -hT /
+
+      - name: Download and stage official SRW v3.0.0 12-hour case data
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p case-data/fix case-data/gst
+
+          check_extraction_space() {
+            local archive="$1"
+            local label="$2"
+            echo "=== Estimating uncompressed size: $label ==="
+            # Read tar headers without extracting; count regular-file payload bytes.
+            local required_bytes
+            required_bytes=$(tar -tvzf "$archive" | awk '$1 ~ /^-/ { total += $3 } END { printf "%.0f\\n", total }')
+            local available_bytes
+            available_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | tail -n 1 | tr -d ' ')
+            echo "Uncompressed payload: $((required_bytes / 1024 / 1024 / 1024)) GiB"
+            echo "Available disk:       $((available_bytes / 1024 / 1024 / 1024)) GiB"
+            if [ "$available_bytes" -lt $((required_bytes + 2 * 1024 * 1024 * 1024)) ]; then
+              echo "::error::Not enough free disk to extract $label safely; need payload size plus 2 GiB reserve."
+              df -hT "$GITHUB_WORKSPACE"
+              exit 1
+            fi
+          }
+
+          echo "=== Download static fix data ==="
           curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/fix_data.tgz" -o case-data/fix_data.tgz
-          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/gst_data.tgz" -o case-data/gst_data.tgz
-          echo "=== Archive sizes ==="
-          ls -lh case-data/*.tgz
+          ls -lh case-data/fix_data.tgz
           gzip -t case-data/fix_data.tgz
-          gzip -t case-data/gst_data.tgz
           tar -tzf case-data/fix_data.tgz > case-data/fix-members.txt
+          check_extraction_space case-data/fix_data.tgz "fix_data.tgz"
+          echo "=== Extract static fix data ==="
+          tar --no-same-owner -xzf case-data/fix_data.tgz -C case-data/fix
+          rm -f case-data/fix_data.tgz
+          echo "=== Fix-data footprint and remaining disk ==="
+          du -sh case-data/fix
+          df -hT "$GITHUB_WORKSPACE"
+
+          echo "=== Download initial/boundary data ==="
+          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/gst_data.tgz" -o case-data/gst_data.tgz
+          ls -lh case-data/gst_data.tgz
+          gzip -t case-data/gst_data.tgz
           tar -tzf case-data/gst_data.tgz > case-data/gst-members.txt
+          check_extraction_space case-data/gst_data.tgz "gst_data.tgz"
+          echo "=== Extract initial/boundary data ==="
+          tar --no-same-owner -xzf case-data/gst_data.tgz -C case-data/gst
+          rm -f case-data/gst_data.tgz
+
+          echo "=== Extracted data footprint ==="
+          du -sh case-data/fix case-data/gst
           echo "=== Static-data archive sample ==="
           sed -n '1,35p' case-data/fix-members.txt
           echo "=== Initial/boundary archive sample ==="
           sed -n '1,60p' case-data/gst-members.txt
-          tar -xzf case-data/fix_data.tgz -C case-data/fix
-          tar -xzf case-data/gst_data.tgz -C case-data/gst
-          echo "=== Extracted data footprint ==="
-          du -sh case-data/fix case-data/gst
           echo "=== Candidate FV3GFS input directories ==="
           find case-data/gst -type d | grep -E 'FV3GFS|grib2|2019061518' | head -n 80 || true
           echo "=== GRIB2 input count ==="
-          find case-data/gst -type f \( -iname '*.grb2' -o -iname '*.grib2' -o -iname '*.grb' \) | wc -l
+          find case-data/gst -type f \\( -iname '*.grb2' -o -iname '*.grib2' -o -iname '*.grb' \\) | wc -l
+          echo "=== Final disk ==="
+          df -hT "$GITHUB_WORKSPACE"
 
       - name: Upload preflight report and extracted case inventory
         if: always()
