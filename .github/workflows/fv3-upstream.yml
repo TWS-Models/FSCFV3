@@ -1,0 +1,29 @@
+name: FV3 upstream baseline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fv3-migration]
+    paths:
+      - "scripts/validate_fv3_upstream.sh"
+      - ".github/workflows/fv3-upstream.yml"
+      - "docs/FV3_MIGRATION.md"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-release-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out FSCFV3
+        uses: actions/checkout@v4
+
+      - name: Install Git
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git
+
+      - name: Verify official SRW release and dependency pins
+        run: bash scripts/validate_fv3_upstream.sh
