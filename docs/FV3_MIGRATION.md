@@ -43,3 +43,13 @@ These pins are a starting point, not proof that a generic GitHub-hosted runner c
 ## Current status
 
 This branch is a migration workspace. The current workflow and Dockerfile still execute WRF/WPS and must not be described as an operational FV3 forecast. The existing `main` branch is intentionally left untouched.
+
+## Build-environment constraint discovered
+
+The v3.0.0 user guide lists more than 90 GB of disk space for a standard short test setup, including the software stack, source, fixed datasets, boundary data, and model output. The official GNU container workflow uses a Rocky Linux 9 / GCC 13.3.1 / OpenMPI software-stack image and Apptainer/Singularity, then builds SRW with `devbuild.sh`. It is not a small Ubuntu/GFortran Docker build like the former WRF image.
+
+Therefore, the first GitHub Actions job added here is deliberately a lightweight provenance check: it verifies the SRW release tag and the exact external dependency pins. It does **not** claim to compile or run FV3. A real model build/run needs a suitably provisioned Linux host or runner with the compatible container runtime, MPI environment, and substantial disk space. We should not spend Actions minutes attempting a build on an undersized standard runner.
+
+The SRW v3.0.0 guide's documented GNU software-stack image is:
+`noaaepic/rocky9-gcc13.3.1-spack-stack:v1.9.2-ufs-wm-srw`.
+The guide's recommended container workflow is Apptainer/Singularity, with the model source and runtime datasets mounted into the container.
