@@ -1,0 +1,122 @@
+name: FV3 runtime and case-data preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: "Successful FV3 build Actions run ID"
+        required: true
+        default: "51665825566"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: fscfv3-fv3-preflight
+  cancel-in-progress: false
+
+jobs:
+  runtime-preflight:
+    name: Check FV3 executable and official 12-hour case inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack@sha256:38356e10a4b29348fa14ca27ec7dd20e3bd13acb9f3ade60da9d85b7dddcc75b
+      BUILD_RUN_ID: ${{ inputs.build_run_id }}
+      CASE_BASE: https://noaa-ufs-srw-pds.s3.amazonaws.com/experiment-user-cases/release-public-v3.0.0/out-of-the-box
+    steps:
+      - name: Check runner capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== CPU ==="
+          nproc
+          echo "=== Memory ==="
+          awk '/MemTotal|MemAvailable/ {print}' /proc/meminfo
+          echo "=== Disk ==="
+          df -hT /
+          available_bytes=$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')
+          if [ "$available_bytes" -lt $((35 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::Need at least 35 GiB free disk for the runtime image and official sample case."
+            exit 1
+          fi
+
+      - name: Download executable artifact from successful build
+        uses: actions/download-artifact@v4
+        with:
+          name: fscfv3-srw-v3.0.0-exec
+          path: fv3-exec
+          repository: ${{ github.repository }}
+          run-id: ${{ env.BUILD_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify FV3 executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x fv3-exec/ufs_model
+          test -x fv3-exec/chgres_cube
+          echo "=== Executables ==="
+          ls -lh fv3-exec
+          docker pull "$SRW_IMAGE"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/fv3-exec:/exec:ro" \
+            --entrypoint /bin/bash "$SRW_IMAGE" -lc '
+              set -euo pipefail
+              source /work/does-not-exist 2>/dev/null || true
+              source /opt/spack-stack/spack-stack-1.9.2/lmod/lmod/init/bash 2>/dev/null || true
+              source /etc/profile.d/lmod.sh 2>/dev/null || true
+              source /opt/spack-stack/lmod/lmod/init/bash 2>/dev/null || true
+              SPACK_MODS=/opt/spack-stack/spack-stack-1.9.2/envs/ufs-wm-env/install/modulefiles
+              module use "$SPACK_MODS" 2>/dev/null || true
+              [ ! -d "$SPACK_MODS/Core" ] || module use "$SPACK_MODS/Core"
+              source /work/does-not-exist 2>/dev/null || true
+              echo "=== Dynamic library resolution for ufs_model ==="
+              ldd /exec/ufs_model | tee /tmp/ufs-ldd.txt
+              if grep -q "not found" /tmp/ufs-ldd.txt; then
+                echo "Missing shared libraries detected."
+                exit 1
+              fi
+              echo "FV3 executable shared-library check passed."
+            '
+
+      - name: Download official SRW v3.0.0 12-hour case data
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p case-data/fix case-data/gst
+          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/fix_data.tgz" -o case-data/fix_data.tgz
+          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/gst_data.tgz" -o case-data/gst_data.tgz
+          echo "=== Archive sizes ==="
+          ls -lh case-data/*.tgz
+          gzip -t case-data/fix_data.tgz
+          gzip -t case-data/gst_data.tgz
+          tar -tzf case-data/fix_data.tgz > case-data/fix-members.txt
+          tar -tzf case-data/gst_data.tgz > case-data/gst-members.txt
+          echo "=== Static-data archive sample ==="
+          sed -n '1,35p' case-data/fix-members.txt
+          echo "=== Initial/boundary archive sample ==="
+          sed -n '1,60p' case-data/gst-members.txt
+          tar -xzf case-data/fix_data.tgz -C case-data/fix
+          tar -xzf case-data/gst_data.tgz -C case-data/gst
+          echo "=== Extracted data footprint ==="
+          du -sh case-data/fix case-data/gst
+          echo "=== Candidate FV3GFS input directories ==="
+          find case-data/gst -type d | grep -E 'FV3GFS|grib2|2019061518' | head -n 80 || true
+          echo "=== GRIB2 input count ==="
+          find case-data/gst -type f \( -iname '*.grb2' -o -iname '*.grib2' -o -iname '*.grb' \) | wc -l
+
+      - name: Upload preflight report and extracted case inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fscfv3-runtime-preflight-report
+          path: |
+            case-data/fix-members.txt
+            case-data/gst-members.txt
+            case-data/*.tgz
+            fv3-exec/
+          if-no-files-found: warn
+          retention-days: 7
