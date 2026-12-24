@@ -1,0 +1,73 @@
+name: FV3 container preflight
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fv3-migration]
+    paths:
+      - ".github/workflows/fv3-container-preflight.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-build-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Reclaim unused preinstalled software
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/share/boost \
+            /usr/local/lib/node_modules \
+            /usr/local/share/powershell \
+            /usr/local/julia*
+          do
+            if [ -e "$path" ]; then sudo rm -rf -- "$path"; fi
+          done
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/* /tmp/*
+
+      - name: Install Apptainer
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y apptainer
+          apptainer version
+
+      - name: Pull pinned NOAA GNU build environment
+        shell: bash
+        env:
+          SRW_CONTAINER: docker://noaaepic/rocky9-gcc13.3.1-spack-stack:v1.9.2-ufs-wm-srw
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apptainer-cache"
+          export APPTAINER_CACHEDIR="$RUNNER_TEMP/apptainer-cache"
+          apptainer pull "$RUNNER_TEMP/srw-gnu-stack.sif" "$SRW_CONTAINER"
+          echo "=== Container metadata ==="
+          apptainer inspect "$RUNNER_TEMP/srw-gnu-stack.sif"
+          echo "=== Container size ==="
+          du -h "$RUNNER_TEMP/srw-gnu-stack.sif"
+          echo "=== Remaining runner capacity ==="
+          df -hT /
+
+      - name: Verify compiler toolchain inside container
+        shell: bash
+        run: |
+          set -euo pipefail
+          apptainer exec "$RUNNER_TEMP/srw-gnu-stack.sif" bash -lc '
+            echo "Compiler:"
+            gcc --version | head -n 1
+            echo "Fortran compiler:"
+            gfortran --version | head -n 1
+            echo "CMake:"
+            cmake --version | head -n 1
+            echo "MPI:"
+            (mpif90 --version || mpifort --version) | head -n 1
+          '
