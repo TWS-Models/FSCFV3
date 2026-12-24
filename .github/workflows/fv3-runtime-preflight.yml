@@ -71,9 +71,14 @@ jobs:
             exit 1
           fi
           FV3_EXEC_DIR=$(dirname "$UFS_MODEL")
+          echo "=== Restoring executable permissions ==="
+          # GitHub Actions artifact ZIPs do not reliably preserve Unix mode bits.
+          # The build artifact contains compiled binaries plus build_settings.yaml.
+          find "$FV3_EXEC_DIR" -maxdepth 1 -type f ! -name build_settings.yaml -exec chmod 755 {} +
           test -x "$UFS_MODEL"
           test -x "$CHGRES"
           echo "Using executable directory: $FV3_EXEC_DIR"
+          ls -l "$UFS_MODEL" "$CHGRES"
           ls -lh "$FV3_EXEC_DIR"
           docker pull "$SRW_IMAGE"
           docker run --rm \
