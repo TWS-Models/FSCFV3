@@ -84,8 +84,19 @@ jobs:
               module -t avail 2>&1 | grep -Ei "gcc|openmpi|mpi|cmake|netcdf|esmf|fms|jasper|parallelio|bacio|crtm|g2tmpl|w3emc|stack" || true
               echo "=== Candidate module trees ==="
               find /opt /usr /apps -type d -path "*/modulefiles/*" 2>/dev/null | head -n 100 || true
-              echo "=== Existing SRW modulefiles in image ==="
-              find /opt -type f -name "build_*_gnu.lua" -o -name "srw_common.lua" 2>/dev/null | head -n 50 || true
+              echo "=== Spack module tree ==="
+              SPACK_MODS=/opt/spack-stack/spack-stack-1.9.2/envs/ufs-wm-env/install/modulefiles
+              echo "SPACK_MODS=$SPACK_MODS"
+              find "$SPACK_MODS" -maxdepth 7 \( -type f -o -type l \) | sort | grep -E '/(ufs-srw-app-env|base-env|openmpi|cmake|netcdf-c|netcdf-fortran|esmf|fms|parallelio|jasper|bacio|crtm|g2|g2tmpl|w3emc|w3nco|gftl-shared|mapl|nemsio|sfcio|sigio|wrf-io)(/|$)' | head -n 160 || true
+              echo "=== SRW application environment modulefile ==="
+              find "$SPACK_MODS" -type f -path '*/ufs-srw-app-env' -print -exec sed -n '1,240p' {} \; || true
+              echo "=== Base environment modulefile ==="
+              find "$SPACK_MODS" -type f -path '*/base-env' -print -exec sed -n '1,200p' {} \; || true
+              echo "=== Lmod module discovery with Spack tree ==="
+              module use "$SPACK_MODS"
+              module -t avail 2>&1 | grep -Ei 'ufs-srw|base-env|openmpi|cmake|netcdf|esmf|fms|parallelio|jasper|bacio|crtm|g2|w3emc|w3nco|gftl|mapl|nemsio|sfcio|sigio|wrf-io' || true
+              echo "=== SRW platform modulefiles ==="
+              find modulefiles -maxdepth 1 -type f -name 'build_*.lua' -print | sort
             '
 
       - name: Build UFS SRW inside NOAA GNU container
