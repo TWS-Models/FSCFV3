@@ -62,13 +62,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -x fv3-exec/ufs_model
-          test -x fv3-exec/chgres_cube
-          echo "=== Executables ==="
-          ls -lh fv3-exec
+          echo "=== Downloaded artifact layout ==="
+          find fv3-exec -maxdepth 3 -type f -printf '%M %p\\n' | sort
+          UFS_MODEL=$(find "$GITHUB_WORKSPACE/fv3-exec" -maxdepth 4 -type f -name ufs_model -print -quit)
+          CHGRES=$(find "$GITHUB_WORKSPACE/fv3-exec" -maxdepth 4 -type f -name chgres_cube -print -quit)
+          if [ -z "$UFS_MODEL" ] || [ -z "$CHGRES" ]; then
+            echo "::error::Build artifact does not contain both ufs_model and chgres_cube."
+            exit 1
+          fi
+          FV3_EXEC_DIR=$(dirname "$UFS_MODEL")
+          test -x "$UFS_MODEL"
+          test -x "$CHGRES"
+          echo "Using executable directory: $FV3_EXEC_DIR"
+          ls -lh "$FV3_EXEC_DIR"
           docker pull "$SRW_IMAGE"
           docker run --rm \
-            -v "$GITHUB_WORKSPACE/fv3-exec:/exec:ro" \
+            -v "$FV3_EXEC_DIR:/exec:ro" \
             -v "$GITHUB_WORKSPACE/srw:/work:ro" \
             --entrypoint /bin/bash "$SRW_IMAGE" -lc '
               set -euo pipefail
