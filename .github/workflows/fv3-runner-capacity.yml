@@ -1,0 +1,40 @@
+name: FV3 runner capacity check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fv3-migration]
+    paths:
+      - ".github/workflows/fv3-runner-capacity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect GitHub-hosted runner resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== Runner identity ==="
+          echo "Image: ${ImageOS:-unknown}"
+          echo "Version: ${ImageVersion:-unknown}"
+          echo "Architecture: $(uname -m)"
+          echo "CPU cores: $(nproc)"
+          echo
+          echo "=== Memory ==="
+          free -h
+          echo
+          echo "=== Filesystem ==="
+          df -hT /
+          echo
+          echo "=== Available disk bytes ==="
+          df -B1 --output=avail / | tail -n 1
+          echo
+          echo "=== Block devices ==="
+          lsblk -o NAME,SIZE,TYPE,MOUNTPOINT
+          echo
+          echo "This is a capacity probe only; it does not compile or run FV3."
