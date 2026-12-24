@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm \
+          docker run --rm -i \
             -v "$GITHUB_WORKSPACE/srw:/work" \
             -w /work \
             --entrypoint /bin/bash \
