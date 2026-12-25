@@ -1,0 +1,163 @@
+name: FV3 forecast smoke test (12 hours)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: "Successful FV3 build Actions run ID"
+        required: true
+        default: "51665825566"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: fscfv3-fv3-smoke-forecast
+  cancel-in-progress: false
+
+jobs:
+  forecast:
+    name: Run official UFS SRW FV3-LAM 12-hour case
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack@sha256:38356e10a4b29348fa14ca27ec7dd20e3bd13acb9f3ade60da9d85b7dddcc75b
+      CASE_BASE: https://noaa-ufs-srw-pds.s3.amazonaws.com/experiment-user-cases/release-public-v3.0.0/out-of-the-box
+      BUILD_RUN_ID: ${{ inputs.build_run_id }}
+    steps:
+      - name: Reclaim runner disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /usr/local/share/powershell /usr/local/julia*; do
+            if [ -e "$path" ]; then sudo rm -rf -- "$path"; fi
+          done
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/* /tmp/*
+          df -hT /
+
+      - name: Check out FSCFV3 scripts
+        uses: actions/checkout@v4
+        with:
+          path: fscfv3
+
+      - name: Download compiled FV3 executables
+        uses: actions/download-artifact@v4
+        with:
+          name: fscfv3-srw-v3.0.0-exec
+          path: fv3-exec
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clone pinned UFS SRW v3.0.0 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch ufs-srw-v3.0.0 https://github.com/ufs-community/ufs-srweather-app.git srw
+          git -C srw describe --tags --always
+          test -f srw/ush/generate_FV3LAM_wflow.py
+          test -f srw/ush/machine/linux.yaml
+
+      - name: Download and extract official SRW case data
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p case-data/fix case-data/gst
+
+          check_extraction_space() {
+            local archive="$1"
+            local label="$2"
+            echo "=== Estimating uncompressed size: $label ==="
+            local required_bytes
+            required_bytes=$(tar -tvzf "$archive" | awk '$1 ~ /^-/ { total += $3 } END { printf "%.0f", total }' | tr -d '[:space:]')
+            if [[ ! "$required_bytes" =~ ^[0-9]+$ ]]; then
+              echo "::error::Could not calculate the uncompressed size of $label."
+              exit 1
+            fi
+            local available_bytes
+            available_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | tail -n 1 | tr -d '[:space:]')
+            echo "Uncompressed payload: $((required_bytes / 1024 / 1024 / 1024)) GiB"
+            echo "Available disk:       $((available_bytes / 1024 / 1024 / 1024)) GiB"
+            if [ "$available_bytes" -lt $((required_bytes + 3 * 1024 * 1024 * 1024)) ]; then
+              echo "::error::Not enough free disk to extract $label safely; need payload size plus 3 GiB reserve."
+              df -hT "$GITHUB_WORKSPACE"
+              exit 1
+            fi
+          }
+
+          echo "=== Download fixed data ==="
+          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/fix_data.tgz" -o case-data/fix_data.tgz
+          gzip -t case-data/fix_data.tgz
+          tar -tzf case-data/fix_data.tgz > case-data/fix-members.txt
+          check_extraction_space case-data/fix_data.tgz fix_data.tgz
+          tar --no-same-owner -xzf case-data/fix_data.tgz -C case-data/fix
+          rm -f case-data/fix_data.tgz
+          du -sh case-data/fix
+          df -hT "$GITHUB_WORKSPACE"
+
+          echo "=== Download initial and boundary data ==="
+          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/gst_data.tgz" -o case-data/gst_data.tgz
+          gzip -t case-data/gst_data.tgz
+          tar -tzf case-data/gst_data.tgz > case-data/gst-members.txt
+          check_extraction_space case-data/gst_data.tgz gst_data.tgz
+          tar --no-same-owner -xzf case-data/gst_data.tgz -C case-data/gst
+          rm -f case-data/gst_data.tgz
+
+          echo "=== Verify official case files ==="
+          FIXROOT=case-data/fix/fix
+          GFSROOT=case-data/gst/input_model_data/FV3GFS/grib2/2019061518
+          test -d "$FIXROOT/fix_am"
+          test -d "$FIXROOT/fix_orog"
+          test -d "$FIXROOT/fix_sfc_climo"
+          for f in "$GFSROOT"/gfs.t18z.pgrb2.0p25.f000 "$GFSROOT"/gfs.t18z.pgrb2.0p25.f006 "$GFSROOT"/gfs.t18z.pgrb2.0p25.f012; do
+            test -s "$f" || { echo "::error::Missing required GFS input: $f"; exit 1; }
+          done
+          find "$GFSROOT" -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+          du -sh case-data/fix case-data/gst
+          df -hT "$GITHUB_WORKSPACE"
+
+      - name: Prepare FV3 runtime container
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s fv3-exec/ufs_model
+          test -s fv3-exec/chgres_cube
+          find fv3-exec -maxdepth 1 -type f ! -name build_settings.yaml -exec chmod 755 {} +
+          mkdir -p srw/exec
+          cp -a fv3-exec/. srw/exec/
+          test -x srw/exec/ufs_model
+          test -x srw/exec/chgres_cube
+          docker pull "$SRW_IMAGE"
+          docker image inspect "$SRW_IMAGE" --format 'Image={{.Id}} OS={{.Os}} ARCH={{.Architecture}}'
+          df -hT "$GITHUB_WORKSPACE"
+
+      - name: Generate SRW experiment and run FV3 forecast
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --shm-size=2g \
+            --ulimit stack=-1 \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -w /work/srw \
+            --entrypoint /bin/bash \
+            "$SRW_IMAGE" /work/fscfv3/scripts/run_srw_smoke_test.sh
+
+      - name: Upload FV3 forecast, logs, and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fscfv3-fv3-12h-smoke-forecast
+          path: |
+            expt_dirs/fscfv3-smoke-2019061518/
+            srw/ush/log.generate_FV3LAM_wflow
+            srw/config.yaml
+            ufs-model-ldd.txt
+            chgres-ldd.txt
+            case-data/fix-members.txt
+            case-data/gst-members.txt
+          if-no-files-found: warn
+          retention-days: 7
