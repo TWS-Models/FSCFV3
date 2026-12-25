@@ -122,7 +122,7 @@ jobs:
             echo "=== Estimating uncompressed size: $label ==="
             # Read tar headers without extracting; count regular-file payload bytes.
             local required_bytes
-            required_bytes=$(tar -tvzf "$archive" | awk '$1 ~ /^-/ { total += $3 } END { printf "%.0f\\n", total }')
+            required_bytes=$(tar -tvzf "$archive" | awk '$1 ~ /^-/ { total += $3 } END { printf "%.0f", total }' | tr -d '[:space:]')
             local available_bytes
             available_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | tail -n 1 | tr -d ' ')
             echo "Uncompressed payload: $((required_bytes / 1024 / 1024 / 1024)) GiB"
