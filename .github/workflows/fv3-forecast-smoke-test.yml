@@ -137,6 +137,19 @@ jobs:
           docker image inspect "$SRW_IMAGE" --format 'Image={{.Id}} OS={{.Os}} ARCH={{.Architecture}}'
           df -hT "$GITHUB_WORKSPACE"
 
+      - name: Add swap for surface-climatology regridding
+        shell: bash
+        run: |
+          set -euo pipefail
+          # sfc_climo_gen regrids global 0.05-degree fields and was OOM-killed
+          # (exit 137) with the runner's 16 GB RAM and default swap.
+          sudo fallocate -l 16G /swapfile-fv3
+          sudo chmod 600 /swapfile-fv3
+          sudo mkswap /swapfile-fv3
+          sudo swapon /swapfile-fv3
+          free -h
+          df -hT "$GITHUB_WORKSPACE"
+
       - name: Generate SRW experiment and run FV3 forecast
         shell: bash
         run: |
@@ -148,6 +161,14 @@ jobs:
             -w /work/srw \
             --entrypoint /bin/bash \
             "$SRW_IMAGE" /work/fscfv3/scripts/run_srw_smoke_test.sh
+
+      - name: Report memory and disk after a failure
+        if: failure()
+        shell: bash
+        run: |
+          free -h
+          df -hT "$GITHUB_WORKSPACE"
+          sudo dmesg | grep -iE "out of memory|oom-kill|killed process" | tail -n 20 || true
 
       - name: Upload FV3 forecast, logs, and diagnostics
         if: always()
