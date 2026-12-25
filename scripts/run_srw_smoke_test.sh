@@ -72,7 +72,8 @@ platform:
   NCORES_PER_NODE: 4
   RUN_CMD_UTILS: "mpirun --allow-run-as-root --oversubscribe -n 4"
   RUN_CMD_FCST: 'mpirun --allow-run-as-root --oversubscribe -n ${PE_MEMBER01}'
-  RUN_CMD_SERIAL: "time"
+  # Not "time": SRW also runs this without eval, and the image has no /usr/bin/time.
+  RUN_CMD_SERIAL: "env"
   RUN_CMD_POST: ""
   EXTRN_MDL_DATA_STORES: "disk"
   FIXgsm: /work/case-data/fix/fix/fix_am
