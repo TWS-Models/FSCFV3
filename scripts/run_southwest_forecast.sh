@@ -42,7 +42,7 @@ python -m pip install --disable-pip-version-check --no-cache-dir \
   "git+https://github.com/ufs-community/uwtools.git@${UWTOOLS_COMMIT}#subdirectory=src" PyYAML Jinja2 f90nml
 
 echo "=== Generate Southwest experiment ==="
-python /work/fscfv3/scripts/make_socal_config.py "$CYCLE" "$FCST_HOURS" ush/config.yaml
+python /work/fscfv3/scripts/make_southwest_config.py "$CYCLE" "$FCST_HOURS" ush/config.yaml
 python ush/generate_FV3LAM_wflow.py --config config.yaml
 
 export EXPTDIR=/work/expt_dirs/southwest
