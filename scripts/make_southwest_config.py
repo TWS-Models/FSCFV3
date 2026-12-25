@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 if len(sys.argv) != 4:
-    raise SystemExit("usage: make_socal_config.py YYYYMMDDHH FORECAST_HOURS OUTPUT")
+    raise SystemExit("usage: make_southwest_config.py YYYYMMDDHH FORECAST_HOURS OUTPUT")
 
 cycle, hours_text, output = sys.argv[1:]
 if len(cycle) != 10 or not cycle.isdigit() or cycle[8:10] not in {"00", "06", "12", "18"}:
