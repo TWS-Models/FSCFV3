@@ -3,238 +3,171 @@ name: forecast
 on:
   workflow_dispatch:
     inputs:
+      build_run_id:
+        description: "Run ID of a successful FV3 build containing ufs_model and chgres_cube"
+        required: true
+        type: string
       cycle:
-        description: "GFS cycle YYYYMMDDHH (blank selects the latest 00/06/12/18Z cycle)"
-        required: false
+        description: "GFS cycle YYYYMMDDHH"
+        required: true
         type: string
       forecast_hours:
         description: "Forecast length"
         required: true
         type: choice
-        default: "168"
-        options:
-          - "6"
-          - "24"
-          - "48"
-          - "72"
-          - "168"
-  schedule:
-    # Run five hours after each nominal GFS cycle so the GFS forecast has time to publish.
-    - cron: "0 5,11,17,23 * * *"
+        default: "6"
+        options: ["6", "24", "48", "72", "168"]
 
 permissions:
-  contents: write
-  packages: read
-  pages: write
-  id-token: write
+  actions: read
+  contents: read
 
 concurrency:
-  group: fscwrf-forecast-${{ github.run_id }}
+  group: fscfv3-southwest-10km-forecast
   cancel-in-progress: false
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      cycle: ${{ steps.plan.outputs.cycle }}
-      hours: ${{ steps.plan.outputs.hours }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-    env:
-      FORECAST_HOURS: ${{ inputs.forecast_hours || '168' }}
-    steps:
-      - name: Check out FSCWRF
-        uses: actions/checkout@v4
-
-      - name: Select forecast cycle and build worker matrix
-        id: plan
-        shell: bash
-        run: |
-          set -euo pipefail
-          source scripts/gfs.sh
-          case "$FORECAST_HOURS" in 6|24|48|72|168) ;; *) echo "Unsupported forecast length: $FORECAST_HOURS"; exit 2;; esac
-          if [[ -n "${{ inputs.cycle }}" ]]; then
-            requested="${{ inputs.cycle }}"
-          else
-            hour=$(date -u +%H)
-            hour=$((10#$hour / 6 * 6))
-            printf -v hh '%02d' "$hour"
-            requested="$(date -u +%Y%m%d)${hh}"
-          fi
-          [[ "$requested" =~ ^[0-9]{10}$ ]] || { echo "Cycle must be YYYYMMDDHH"; exit 2; }
-          [[ "${requested:8:2}" =~ ^(00|06|12|18)$ ]] || { echo "Cycle hour must be 00, 06, 12, or 18 UTC"; exit 2; }
-          cycle=$(gfs_latest_available_cycle "$requested" "$FORECAST_HOURS")
-          matrix=$(seq 0 3 "$FORECAST_HOURS" | jq -Rsc 'split("\n")[:-1] | map(tonumber)')
-          echo "cycle=$cycle" >> "$GITHUB_OUTPUT"
-          echo "hours=$FORECAST_HOURS" >> "$GITHUB_OUTPUT"
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "Selected GFS cycle $cycle; distributing forecast hours: $matrix"
-
-  gfs-download:
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        fhr: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    steps:
-      - name: Check out FSCWRF
-        uses: actions/checkout@v4
-
-      - name: Download this worker's GFS forecast hour
-        shell: bash
-        env:
-          CYCLE: ${{ needs.plan.outputs.cycle }}
-          FHR: ${{ matrix.fhr }}
-          GFS_REQUEST_PAUSE: "0"
-        run: |
-          set -euo pipefail
-          source scripts/gfs.sh
-          mkdir -p "gfs-data/$CYCLE"
-          echo "Worker ${{ matrix.fhr }} downloading GFS $CYCLE f$(printf '%03d' "$FHR")"
-          download_gfs_file "$CYCLE" "$FHR" "gfs-data/$CYCLE"
-          test -s "gfs-data/$CYCLE/$(gfs_filename "$CYCLE" "$FHR").grib2"
-          ls -lh "gfs-data/$CYCLE/"
-
-      - name: Upload this GFS file
-        uses: actions/upload-artifact@v4
-        with:
-          name: gfs-f${{ matrix.fhr }}
-          path: gfs-data/${{ needs.plan.outputs.cycle }}/*.grib2
-          if-no-files-found: error
-          retention-days: 1
-
   forecast:
-    needs: [plan, gfs-download]
+    name: Run FV3-LAM Southwest 10-km forecast
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     env:
-      OMP_NUM_THREADS: "1"
-      GFS_REQUEST_PAUSE: "0"
-      FORECAST_HOURS: ${{ needs.plan.outputs.hours }}
-      WRF_NTASKS: "4"
-
+      SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack@sha256:38356e10a4b29348fa14ca27ec7dd20e3bd13acb9f3ade60da9d85b7dddcc75b
+      CASE_BASE: https://noaa-ufs-srw-pds.s3.amazonaws.com/experiment-user-cases/release-public-v3.0.0/out-of-the-box
+      CYCLE: ${{ inputs.cycle }}
+      FCST_HOURS: ${{ inputs.forecast_hours }}
     steps:
-      - name: Check out FSCWRF
-        uses: actions/checkout@v4
+      - name: Reclaim runner disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /usr/local/share/powershell /usr/local/julia*; do
+            if [ -e "$path" ]; then sudo rm -rf -- "$path"; fi
+          done
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/* /tmp/*
+          df -hT /
 
-      - name: Gather parallel GFS download artifacts
+      - name: Check out FSCFV3 scripts
+        uses: actions/checkout@v4
+        with:
+          path: fscfv3
+
+      - name: Download compiled FV3 executables
         uses: actions/download-artifact@v4
         with:
-          pattern: gfs-f*
-          path: gfs-data/${{ needs.plan.outputs.cycle }}
-          merge-multiple: true
+          name: fscfv3-srw-v3.0.0-exec
+          path: fv3-exec
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify all GFS forecast files arrived
+      - name: Clone pinned UFS SRW v3.0.0 source and externals
         shell: bash
-        env:
-          CYCLE: ${{ needs.plan.outputs.cycle }}
         run: |
           set -euo pipefail
-          source scripts/gfs.sh
-          for fhr in $(seq 0 3 "$FORECAST_HOURS"); do
-            file="gfs-data/$CYCLE/$(gfs_filename "$CYCLE" "$fhr").grib2"
-            [[ -s "$file" ]] || { echo "::error::Missing worker output $file"; exit 1; }
-            [[ "$(head -c 4 "$file")" == "GRIB" ]] || { echo "::error::Invalid GRIB2 file $file"; exit 1; }
+          git clone --depth 1 --branch ufs-srw-v3.0.0 https://github.com/ufs-community/ufs-srweather-app.git srw
+          git -C srw describe --tags --always
+          test -f srw/ush/generate_FV3LAM_wflow.py
+          test -f srw/ush/machine/linux.yaml
+          (cd srw && ./manage_externals/checkout_externals)
+
+      - name: Download and extract official SRW fixed data
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p case-data/fix
+          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/fix_data.tgz" -o case-data/fix_data.tgz
+          gzip -t case-data/fix_data.tgz
+          tar -tzf case-data/fix_data.tgz > case-data/fix-members.txt
+          required_bytes=$(tar -tvzf case-data/fix_data.tgz | awk '$1 ~ /^-/ { total += $3 } END { printf "%.0f", total }')
+          available_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | tail -n 1 | tr -d '[:space:]')
+          if [[ ! "$required_bytes" =~ ^[0-9]+$ ]] || [ "$available_bytes" -lt $((required_bytes + 3 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::Insufficient disk space or unable to calculate extraction size."
+            df -hT "$GITHUB_WORKSPACE"
+            exit 1
+          fi
+          tar --no-same-owner -xzf case-data/fix_data.tgz -C case-data/fix
+          rm -f case-data/fix_data.tgz
+          test -d case-data/fix/fix/fix_am
+          df -hT "$GITHUB_WORKSPACE"
+
+      - name: Download GFS initial and boundary files
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CYCLE" =~ ^[0-9]{8}(00|06|12|18)$ ]] || { echo "::error::Invalid GFS cycle: $CYCLE"; exit 2; }
+          case "$FCST_HOURS" in 6|24|48|72|168) ;; *) echo "::error::Unsupported forecast length: $FCST_HOURS"; exit 2;; esac
+          dir="gfs-data/$CYCLE"
+          mkdir -p "$dir"
+          source fscfv3/scripts/gfs.sh
+          for fhr in $(seq 0 3 "$FCST_HOURS"); do
+            download_gfs_file "$CYCLE" "$fhr" "$dir"
+            name=$(gfs_filename "$CYCLE" "$fhr")
+            test -s "$dir/$name.grib2"
+            [[ "$(head -c 4 "$dir/$name.grib2")" == GRIB ]] || { echo "::error::Invalid GRIB2: $name"; exit 1; }
+            mv "$dir/$name.grib2" "$dir/$name"
+            sleep "$GFS_REQUEST_PAUSE"
           done
-          echo "All $((FORECAST_HOURS / 3 + 1)) GFS files verified."
-          du -sh "gfs-data/$CYCLE"
+          df -hT "$GITHUB_WORKSPACE"
 
-      - name: Validate prerequisites
+      - name: Prepare FV3 runtime container
         shell: bash
         run: |
           set -euo pipefail
-          bash -n scripts/run_forecast.sh
-          bash -n scripts/publish_live.sh
-          python3 -m py_compile scripts/plot.py scripts/tiles.py
-          test -s static/geo_em.d01.nc || {
-            echo "::error::static/geo_em.d01.nc is missing. Run the make-geo workflow first."
-            exit 1
-          }
+          test -s fv3-exec/ufs_model
+          test -s fv3-exec/chgres_cube
+          find fv3-exec -maxdepth 1 -type f ! -name build_settings.yaml -exec chmod 755 {} +
+          mkdir -p srw/exec
+          cp -a fv3-exec/. srw/exec/
+          test -x srw/exec/ufs_model
+          test -x srw/exec/chgres_cube
+          docker pull "$SRW_IMAGE"
+          docker image inspect "$SRW_IMAGE" --format 'Image={{.Id}} OS={{.Os}} ARCH={{.Architecture}}'
 
-      - name: Normalize GHCR image name
+      - name: Add swap for surface-climatology regridding
         shell: bash
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
-          echo "IMAGE=$image" >> "$GITHUB_ENV"
-          echo "Using image: $image"
+          sudo fallocate -l 16G /swapfile-fv3
+          sudo chmod 600 /swapfile-fv3
+          sudo mkswap /swapfile-fv3
+          sudo swapon /swapfile-fv3
+          free -h
+          df -hT "$GITHUB_WORKSPACE"
 
-      - name: Log in to GitHub Container Registry
-        run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Pull FSCWRF WRF/WPS image
+      - name: Generate SRW experiment and run FV3
         shell: bash
         run: |
           set -euo pipefail
-          docker pull "$IMAGE" || {
-            echo "::error::WRF/WPS image not found. Run Actions > build-wrf-image > Run workflow and wait for a successful build before starting a forecast."
-            exit 1
-          }
-
-      - name: Run forecast and publish live progress
-        shell: bash
-        env:
-          CYCLE: ${{ needs.plan.outputs.cycle }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p "output/$CYCLE"
-          rm -f /tmp/fscwrf_exit
-          bash scripts/publish_live.sh & publisher=$!
-          rc=0
           docker run --rm \
-            -e CYCLE="$CYCLE" \
-            -e FORECAST_HOURS="$FORECAST_HOURS" \
-            -e WRF_NTASKS="$WRF_NTASKS" \
-            -e GFS_REQUEST_PAUSE="$GFS_REQUEST_PAUSE" \
-            -v "$PWD":/work \
-            "$IMAGE" bash /work/scripts/run_forecast.sh || rc=$?
-          echo "$rc" > /tmp/fscwrf_exit
-          wait "$publisher" || true
-          exit "$rc"
+            --shm-size=2g \
+            --ulimit stack=-1 \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -e CYCLE -e FCST_HOURS \
+            -w /work/srw \
+            --entrypoint /bin/bash \
+            "$SRW_IMAGE" /work/fscfv3/scripts/run_southwest_forecast.sh
 
-      - name: Make output filenames Windows-compatible
+      - name: Report memory and disk after failure
+        if: failure()
         shell: bash
         run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
+          free -h
+          df -hT "$GITHUB_WORKSPACE"
+          sudo dmesg | grep -iE "out of memory|oom-kill|killed process" | tail -n 20 || true
 
-          root = Path("output") / "${{ needs.plan.outputs.cycle }}"
-          if not root.is_dir():
-              raise SystemExit(f"Output directory not found: {root}")
-
-          # Rename deepest paths first so directory renames do not invalidate
-          # paths that still need to be processed.
-          for path in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
-              if ":" not in path.name:
-                  continue
-              target = path.with_name(path.name.replace(":", "-"))
-              if target.exists():
-                  raise SystemExit(f"Cannot safely rename {path}: {target} already exists")
-              path.rename(target)
-              print(f"Renamed: {path} -> {target}")
-          PY
-
-      - name: Upload forecast output
+      - name: Upload FV3 forecast, logs, and diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fscwrf-${{ needs.plan.outputs.cycle }}-${{ env.FORECAST_HOURS }}h
-          path: output/${{ needs.plan.outputs.cycle }}/
-          if-no-files-found: error
+          name: fscfv3-southwest-${{ inputs.cycle }}-${{ inputs.forecast_hours }}h
+          path: |
+            expt_dirs/southwest/
+            srw/ush/log.generate_FV3LAM_wflow
+            srw/ush/config.yaml
+            ufs-model-ldd.txt
+            chgres-ldd.txt
+            case-data/fix-members.txt
+          if-no-files-found: warn
           retention-days: 7
-
-      - name: Upload completed forecast to GitHub Pages
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: output/${{ needs.plan.outputs.cycle }}/site
-
-      - name: Deploy FSCWRF website
-        id: deployment
-        uses: actions/deploy-pages@v4
