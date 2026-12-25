@@ -13,7 +13,7 @@ cycle, hours_text, output = sys.argv[1:]
 if len(cycle) != 10 or not cycle.isdigit() or cycle[8:10] not in {"00", "06", "12", "18"}:
     raise SystemExit(f"Invalid GFS cycle: {cycle}")
 hours = int(hours_text)
-if hours not in {6, 24, 48, 72, 168}:
+if hours not in {6, 12, 24, 48, 72, 168}:
     raise SystemExit(f"Unsupported forecast length: {hours}")
 
 work = os.environ.get("WORK", "/work")
