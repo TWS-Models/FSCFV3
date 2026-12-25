@@ -3,16 +3,36 @@
 ## Forecast target
 
 - Regional model: UFS Short-Range Weather Application, FV3-LAM.
-- Forecast length: 168 hours (7 days).
+- Forecast length target: 168 hours (7 days).
 - Initialization and lateral boundary source: GFS 0.25-degree GRIB2.
 - GFS cycles: 00Z, 06Z, 12Z, and 18Z.
-- Boundary interval: 3 hours, f000 through f168.
-- Domain: Southwest United States with adjacent eastern Pacific waters.
-- Existing delivery targets to preserve: `live` branch, GitHub Pages, forecast-hour imagery, and map tiles.
+- Boundary interval target: 3 hours.
+- Domain: custom Southern California / Southwest grid spanning the San Luis Obispo region southward through San Diego and eastward to Yuma, Arizona, with adjacent eastern Pacific waters.
+- Delivery targets to preserve: `live` branch, GitHub Pages, forecast-hour imagery, and map tiles.
+
+## Custom Southern California grid
+
+The initial custom grid definition is in `config/socal_fv3.yaml`. It uses the SRW v3.0.0 ESGgrid method, which invokes UFS_UTILS regional grid generation:
+
+| Parameter | Value |
+|---|---:|
+| Projection for output products | Lambert conformal |
+| Grid center | 33.6°N, 117.4°W |
+| Native FV3-LAM grid | 200 × 180 cells |
+| Nominal grid spacing | 4.2 km |
+| Native grid halo | 6 cells |
+| Physics suite | FV3_HRRR (convection-permitting configuration) |
+| Model time step target | 30 seconds |
+| Output grid | 194 × 174 at 4.2 km |
+| Output lower-left | 30.25129178°N, 121.60533845°W |
+
+The output grid bounds are approximately 30.25–36.79°N and 121.94–112.86°W. This provides coverage from the San Luis Obispo area to Yuma and includes Southern California, the Mojave/Colorado deserts, and a substantial Pacific marine sector. The 4.2-km configuration is an experimental compromise between regional coverage and convection-permitting detail; the SRW v3.0.0 documentation does not list this exact custom grid/physics pairing as a supported operational configuration.
+
+The YAML contains `__CYCLE__` placeholders. The forecast launcher must replace both with the selected GFS cycle before passing the file to SRW. The GFS staging directory must contain f000 and every 3-hourly boundary through the selected forecast length.
 
 ## Important architecture
 
-FSCFV3 is not a global GFS rerun. GFS provides the regional model's initial state and time-varying lateral boundary conditions. FV3-LAM integrates the atmosphere inside the regional grid. A 168-hour regional forecast is an experimental extension: SRW v3.0.0 documents the configurable `FCST_LEN_HRS` and `LBC_SPEC_INTVL_HRS` settings, but its standard application is intended for short-range forecasts. We must validate long integrations, restart behavior, boundary availability, and numerical stability before enabling scheduled production runs.
+FSCFV3 is not a global GFS rerun. GFS provides the regional model's initial state and time-varying lateral boundary conditions. FV3-LAM integrates the atmosphere inside the regional grid. A 168-hour regional forecast is an experimental extension: validate long integrations, boundary availability, restart behavior, and numerical stability before enabling scheduled production runs.
 
 The SRW preprocessing utility `chgres_cube` converts raw GRIB2 external-model input into FV3-compatible initial and lateral-boundary NetCDF files. WRF's `ungrib`, `metgrid`, `real.exe`, and `wrf.exe` sequence is not reusable as the FV3 preprocessing/model execution path.
 
@@ -27,29 +47,24 @@ The release's `Externals.cfg` pins:
 - NEXUS: `e153072`
 - AQM-utils: `e236acd`
 
-These pins are a starting point, not proof that a generic GitHub-hosted runner can build or execute the complete stack. First reproduce the official build/test case on a supported Linux environment, then assess runner memory, disk, CPU, MPI, and wall-time constraints.
+These pins are a starting point, not proof that a generic GitHub-hosted runner can build or execute the complete stack.
 
 ## Migration phases
 
-1. Build a reproducible container or build environment for the pinned release.
-2. Run the upstream short test case and verify FV3-LAM output.
-3. Configure the Southwest regional grid and static grid/orography/surface climatology data.
-4. Adapt the existing regional GFS downloader/staging to the SRW input directory and filename conventions.
-5. Validate 6-, 24-, and 48-hour forecasts before attempting 168 hours.
-6. Test 168-hour integration and restart/checkpoint behavior; compare against GFS and monitor drift.
+1. Reproduce the official SRW short test case and verify FV3-LAM output.
+2. Generate and validate the custom Southern California ESG grid and its static/orography/surface-climatology data.
+3. Adapt the GFS downloader/staging to the SRW input directory and filename conventions.
+4. Validate the custom grid with short 6- and 24-hour forecasts.
+5. Validate 48-hour integration, restart/checkpoint behavior, and lateral boundaries.
+6. Test 168-hour integration and compare against GFS while monitoring forecast drift.
 7. Replace WRF-specific plotting with FV3/UPP product readers.
-8. Reconnect the existing live progress publishing and GitHub Pages deployment only after the model run is reliable.
+8. Reconnect live progress publishing and GitHub Pages only after the model run is reliable.
+9. Remove WRF-specific code from the active forecast path after FV3 production validation.
 
 ## Current status
 
-This branch is a migration workspace. The current workflow and Dockerfile still execute WRF/WPS and must not be described as an operational FV3 forecast. The existing `main` branch is intentionally left untouched.
+The custom Southern California grid configuration has been added, but it has not yet been generated or run. The production workflow and Dockerfile still execute WRF/WPS; they must be replaced before main can honestly be described as an FV3-only forecast pipeline.
 
-## Build-environment constraint discovered
+## Build-environment constraint
 
-The v3.0.0 user guide lists more than 90 GB of disk space for a standard short test setup, including the software stack, source, fixed datasets, boundary data, and model output. The official GNU container workflow uses a Rocky Linux 9 / GCC 13.3.1 / OpenMPI software-stack image and Apptainer/Singularity, then builds SRW with `devbuild.sh`. It is not a small Ubuntu/GFortran Docker build like the former WRF image.
-
-Therefore, the first GitHub Actions job added here is deliberately a lightweight provenance check: it verifies the SRW release tag and the exact external dependency pins. It does **not** claim to compile or run FV3. A real model build/run needs a suitably provisioned Linux host or runner with the compatible container runtime, MPI environment, and substantial disk space. We should not spend Actions minutes attempting a build on an undersized standard runner.
-
-The SRW v3.0.0 guide's documented GNU software-stack image is:
-`noaaepic/rocky9-gcc13.3.1-spack-stack:v1.9.2-ufs-wm-srw`.
-The guide's recommended container workflow is Apptainer/Singularity, with the model source and runtime datasets mounted into the container.
+SRW v3.0.0 requires a large scientific software stack and substantial fixed-data storage. The GitHub-hosted runner smoke test is an integration experiment, not a production compute environment. The documented GNU software-stack image is `noaaepic/rocky9-gcc13.3.1-spack-stack:v1.9.2-ufs-wm-srw`.

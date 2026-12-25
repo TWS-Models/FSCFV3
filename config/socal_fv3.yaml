@@ -1,0 +1,58 @@
+# FSCFV3 custom Southern California FV3-LAM experiment.
+# Grid geometry follows the requested San Luis Obispo-to-Yuma regional coverage.
+# SRW v3.0.0 documents custom ESG grids as an advanced, use-at-your-own-risk feature.
+metadata:
+  description: "FSCFV3 Southern California custom FV3-LAM grid"
+user:
+  RUN_ENVIR: community
+workflow:
+  GRID_GEN_METHOD: ESGgrid
+  PREDEF_GRID_NAME: ""
+  CCPP_PHYS_SUITE: FV3_HRRR
+  DATE_FIRST_CYCL: "__CYCLE__"
+  DATE_LAST_CYCL: "__CYCLE__"
+  FCST_LEN_HRS: 168
+  PREEXISTING_DIR_METHOD: rename
+  LBC_SPEC_INTVL_HRS: 3
+  VERBOSE: true
+task_make_grid:
+  ESGgrid_LON_CTR: -117.4
+  ESGgrid_LAT_CTR: 33.6
+  ESGgrid_DELX: 4200.0
+  ESGgrid_DELY: 4200.0
+  ESGgrid_NX: 200
+  ESGgrid_NY: 180
+  ESGgrid_WIDE_HALO_WIDTH: 6
+  ESGgrid_PAZI: 0.0
+task_get_extrn_ics:
+  EXTRN_MDL_NAME_ICS: FV3GFS
+  FV3GFS_FILE_FMT_ICS: grib2
+  USE_USER_STAGED_EXTRN_FILES: true
+  EXTRN_MDL_SOURCE_BASEDIR_ICS: "/work/gfs-data/__CYCLE__"
+task_get_extrn_lbcs:
+  EXTRN_MDL_NAME_LBCS: FV3GFS
+  FV3GFS_FILE_FMT_LBCS: grib2
+  LBC_SPEC_INTVL_HRS: 3
+  USE_USER_STAGED_EXTRN_FILES: true
+  EXTRN_MDL_SOURCE_BASEDIR_LBCS: "/work/gfs-data/__CYCLE__"
+task_run_fcst:
+  DT_ATMOS: 30
+  LAYOUT_X: 3
+  LAYOUT_Y: 1
+  BLOCKSIZE: 40
+  QUILTING: true
+  WRTCMP_write_groups: 1
+  WRTCMP_write_tasks_per_group: 1
+  WRTCMP_output_grid: lambert_conformal
+  WRTCMP_cen_lon: -117.4
+  WRTCMP_cen_lat: 33.6
+  WRTCMP_stdlat1: 33.6
+  WRTCMP_stdlat2: 33.6
+  WRTCMP_lon_lwr_left: -121.60533845
+  WRTCMP_lat_lwr_left: 30.25129178
+  WRTCMP_nx: 194
+  WRTCMP_ny: 174
+  WRTCMP_dx: 4200.0
+  WRTCMP_dy: 4200.0
+task_run_post:
+  POST_OUTPUT_DOMAIN_NAME: FSCFV3_SoCal_4p2km

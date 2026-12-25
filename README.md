@@ -1,33 +1,24 @@
-# FSCFV3 — Southwest U.S. FV3 Regional Forecast Model
+# FSCFV3 — Southern California FV3 Regional Forecast Model
 
-FSCFV3 is the FV3-LAM successor to FSCWRF. The project is migrating from the WRF-ARW/WPS pipeline to NOAA's Unified Forecast System (UFS) Short-Range Weather Application and its regional Finite-Volume Cubed-Sphere (FV3-LAM) model.
+FSCFV3 is the FV3-LAM successor to FSCWRF. The target production core is NOAA's Unified Forecast System (UFS) Short-Range Weather Application and its regional Finite-Volume Cubed-Sphere (FV3-LAM) model.
 
 ## Target configuration
 
-- Regional domain: Southwest United States and adjacent eastern Pacific waters
-- Forecast length: 168 hours (7 days)
-- Initialization: GFS 0.25-degree GRIB2
-- Lateral boundary conditions: GFS through forecast hour 168
+- Regional domain: custom Southern California / Southwest domain, from the San Luis Obispo area to Yuma, Arizona, including adjacent Pacific waters
+- Grid: 4.2-km nominal spacing, 200 × 180 native ESG grid
+- Physics: FV3_HRRR convection-permitting configuration (custom 4.2-km pairing is experimental)
+- Forecast length target: 168 hours (7 days)
+- Initialization and lateral boundaries: GFS 0.25-degree GRIB2, 3-hourly
 - GFS cycles: 00Z, 06Z, 12Z, and 18Z
-- Boundary interval target: 3 hours
 - Delivery targets: GitHub Pages, forecast-hour imagery, interactive map layers, and live progress on the `live` branch
 
-GFS provides the regional model's initial conditions and evolving lateral boundaries. FV3-LAM then integrates the atmosphere within the regional domain; it is not a global GFS forecast and does not automatically inherit GFS forecast skill. The seven-day regional integration is experimental and will require stability, boundary, restart, and forecast-drift validation.
+GFS supplies the regional model's initial conditions and evolving lateral boundaries. FV3-LAM integrates the atmosphere within the custom regional domain; it is not a global GFS forecast.
 
 ## Migration status
 
-**In progress — FV3 is not running yet.** The `fv3-migration` branch is the migration workspace. The existing `main` branch remains the WRF-based implementation and is intentionally unchanged.
+**In progress — the custom grid is configured but has not yet been generated or forecast-tested.** See [the grid configuration](config/socal_fv3.yaml) and [migration notes](docs/FV3_MIGRATION.md).
 
-The migration baseline is the public UFS SRW application release `ufs-srw-v3.0.0`, with its pinned external dependencies recorded in [docs/FV3_MIGRATION.md](docs/FV3_MIGRATION.md). The next engineering milestone is to reproduce an official short SRW test case in a reproducible Linux build environment before adapting it to the Southwest domain and the experimental 168-hour target.
-
-The existing WRF-specific Dockerfile, WPS preprocessing, `real.exe`/`wrf.exe` execution, and WRF NetCDF visualization code are not yet an FV3 pipeline and must be replaced or adapted before this branch can produce an FV3 forecast.
-
-## Existing delivery design to preserve
-
-- GitHub Pages forecast website
-- Live run page and progress publishing through the `live` branch
-- Forecast-hour plots and interactive Web-Mercator map tiles
-- Parallel GFS GRIB2 download and validation where compatible with SRW input staging
+The production workflow still contains the WRF/WPS execution path. It must be replaced with the SRW/FV3 workflow and validated before this repository can be described as operational FV3.
 
 ## Upstream references
 
@@ -36,7 +27,3 @@ The existing WRF-specific Dockerfile, WPS preprocessing, `real.exe`/`wrf.exe` ex
 - [UFS Weather Model](https://github.com/ufs-community/ufs-weather-model)
 - [UFS_UTILS](https://github.com/NOAA-EPIC/UFS_UTILS)
 - [Unified Post Processor (UPP)](https://github.com/NOAA-EMC/UPP)
-
-## Acknowledgment
-
-The project originated from selected infrastructure and visualization code in [SCWRF](https://github.com/TemeculaWeatherTeen/SCWRF).
