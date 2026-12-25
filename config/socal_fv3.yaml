@@ -12,7 +12,6 @@ workflow:
   DATE_LAST_CYCL: "__CYCLE__"
   FCST_LEN_HRS: 168
   PREEXISTING_DIR_METHOD: rename
-  LBC_SPEC_INTVL_HRS: 3
   VERBOSE: true
 task_make_grid:
   ESGgrid_LON_CTR: -112.5
