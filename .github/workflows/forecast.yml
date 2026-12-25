@@ -16,7 +16,7 @@ on:
         required: true
         type: choice
         default: "6"
-        options: ["6", "24", "48", "72", "168"]
+        options: ["6", "12", "24", "48", "72", "168"]
 
 permissions:
   actions: read
@@ -97,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$CYCLE" =~ ^[0-9]{8}(00|06|12|18)$ ]] || { echo "::error::Invalid GFS cycle: $CYCLE"; exit 2; }
-          case "$FCST_HOURS" in 6|24|48|72|168) ;; *) echo "::error::Unsupported forecast length: $FCST_HOURS"; exit 2;; esac
+          case "$FCST_HOURS" in 6|12|24|48|72|168) ;; *) echo "::error::Unsupported forecast length: $FCST_HOURS"; exit 2;; esac
           dir="gfs-data/$CYCLE"
           mkdir -p "$dir"
           source fscfv3/scripts/gfs.sh
