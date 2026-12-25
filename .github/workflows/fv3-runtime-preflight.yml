@@ -165,8 +165,14 @@ jobs:
           sed -n '1,60p' case-data/gst-members.txt
           echo "=== Candidate FV3GFS input directories ==="
           find case-data/gst -type d | grep -E 'FV3GFS|grib2|2019061518' | head -n 80 || true
-          echo "=== GRIB2 input count ==="
-          find case-data/gst -type f | awk 'tolower($0) ~ /\\.(grb2|grib2|grb)$/ { count++ } END { print count+0 }'
+          echo "=== GFS GRIB2 input inventory ==="
+          GFS_GRIB_COUNT=$(find case-data/gst/input_model_data/FV3GFS/grib2 -type f -name 'gfs.t*z*pgrb2*' | wc -l)
+          echo "GFS pgrb2 files found: $GFS_GRIB_COUNT"
+          find case-data/gst/input_model_data/FV3GFS/grib2 -type f -name 'gfs.t*z*pgrb2*' -printf '%f\\n' | sort | head -n 40
+          if [ "$GFS_GRIB_COUNT" -lt 3 ]; then
+            echo "::error::Expected at least three GFS pgrb2 files in the official sample case."
+            exit 1
+          fi
           echo "=== Final disk ==="
           df -hT "$GITHUB_WORKSPACE"
 
