@@ -40,7 +40,7 @@ fi
 echo "=== Install SRW experiment-generation Python dependencies ==="
 python3 -m venv /tmp/srw-python
 source /tmp/srw-python/bin/activate
-python -m pip install --disable-pip-version-check --no-cache-dir "uwtools==2.3.0" PyYAML Jinja2 f90nml
+python -m pip install --disable-pip-version-check --no-cache-dir "unified-workflow-tools==2.3.0" PyYAML Jinja2 f90nml
 
 echo "=== Verify official case inputs and static files ==="
 FIXROOT=/work/case-data/fix/fix
