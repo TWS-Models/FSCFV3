@@ -60,6 +60,9 @@ jobs:
           git -C srw describe --tags --always
           test -f srw/ush/generate_FV3LAM_wflow.py
           test -f srw/ush/machine/linux.yaml
+          # Experiment generation reads parm files, CCPP suites, and field tables
+          # from these external components.
+          (cd srw && ./manage_externals/checkout_externals ufs-weather-model ufs_utils upp)
 
       - name: Download and extract official SRW case data
         shell: bash
@@ -154,7 +157,7 @@ jobs:
           path: |
             expt_dirs/fscfv3-smoke-2019061518/
             srw/ush/log.generate_FV3LAM_wflow
-            srw/config.yaml
+            srw/ush/config.yaml
             ufs-model-ldd.txt
             chgres-ldd.txt
             case-data/fix-members.txt

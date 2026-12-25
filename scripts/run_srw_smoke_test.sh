@@ -25,6 +25,8 @@ export OMP_NUM_THREADS=1
 export OMP_STACKSIZE=1G
 export OMPI_ALLOW_RUN_AS_ROOT=1
 export OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
+# Docker blocks the ptrace-based shared-memory copy OpenMPI tries by default.
+export OMPI_MCA_btl_vader_single_copy_mechanism=none
 ulimit -s unlimited
 
 echo "=== Verify executables and libraries ==="
@@ -40,7 +42,11 @@ fi
 echo "=== Install SRW experiment-generation Python dependencies ==="
 python3 -m venv /tmp/srw-python
 source /tmp/srw-python/bin/activate
-python -m pip install --disable-pip-version-check --no-cache-dir "unified-workflow-tools==2.3.0" PyYAML Jinja2 f90nml
+# SRW v3.0.0 requires uwtools 2.3.x. NOAA does not publish it on PyPI, so install
+# the v2.3.4 tag from the official repository, pinned by commit.
+UWTOOLS_COMMIT=1bb756f66debb72ace90329e6191fc402b8f9079
+python -m pip install --disable-pip-version-check --no-cache-dir \
+  "git+https://github.com/ufs-community/uwtools.git@${UWTOOLS_COMMIT}#subdirectory=src" PyYAML Jinja2 f90nml
 
 echo "=== Verify official case inputs and static files ==="
 FIXROOT=/work/case-data/fix/fix
@@ -53,19 +59,19 @@ for f in "$GFSROOT"/gfs.t18z.pgrb2.0p25.f000 "$GFSROOT"/gfs.t18z.pgrb2.0p25.f006
 done
 
 echo "=== Write official 12-hour SRW case configuration ==="
-cat > config.yaml <<'YAML'
+cat > ush/config.yaml <<'YAML'
 metadata:
   description: FSCFV3 first FV3-LAM integration smoke test
 user:
   RUN_ENVIR: community
   MACHINE: linux
-  ACCOUNT: ""
+  ACCOUNT: community
 platform:
   WORKFLOW_MANAGER: none
   SCHED: none
   NCORES_PER_NODE: 4
   RUN_CMD_UTILS: "mpirun --allow-run-as-root --oversubscribe -n 4"
-  RUN_CMD_FCST: "mpirun --allow-run-as-root --oversubscribe -n 4"
+  RUN_CMD_FCST: 'mpirun --allow-run-as-root --oversubscribe -n ${PE_MEMBER01}'
   RUN_CMD_SERIAL: "time"
   RUN_CMD_POST: ""
   EXTRN_MDL_DATA_STORES: "disk"
@@ -91,15 +97,21 @@ task_get_extrn_ics:
   EXTRN_MDL_NAME_ICS: FV3GFS
   FV3GFS_FILE_FMT_ICS: grib2
   USE_USER_STAGED_EXTRN_FILES: true
-  EXTRN_MDL_SOURCE_BASEDIR_ICS: /work/case-data/gst/input_model_data/FV3GFS/grib2
+  EXTRN_MDL_SOURCE_BASEDIR_ICS: '/work/case-data/gst/input_model_data/FV3GFS/grib2/2019061518'
 task_get_extrn_lbcs:
   EXTRN_MDL_NAME_LBCS: FV3GFS
   FV3GFS_FILE_FMT_LBCS: grib2
   LBC_SPEC_INTVL_HRS: 6
   USE_USER_STAGED_EXTRN_FILES: true
-  EXTRN_MDL_SOURCE_BASEDIR_LBCS: /work/case-data/gst/input_model_data/FV3GFS/grib2
+  EXTRN_MDL_SOURCE_BASEDIR_LBCS: '/work/case-data/gst/input_model_data/FV3GFS/grib2/2019061518'
 task_run_fcst:
   OMP_NUM_THREADS_RUN_FCST: 1
+  # 3x1 compute ranks + 1 write rank = 4 MPI tasks, matching the runner's 4 cores.
+  # (The grid's default is 5x2 + 2 = 12.)
+  LAYOUT_X: 3
+  LAYOUT_Y: 1
+  WRTCMP_write_groups: 1
+  WRTCMP_write_tasks_per_group: 1
 YAML
 
 echo "=== Generate the SRW experiment ==="

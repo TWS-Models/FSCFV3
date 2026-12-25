@@ -129,4 +129,4 @@ jobs:
         with:
           name: fscfv3-srw-v3.0.0-exec
           path: srw/exec/
-          retention-days: 3
+          retention-days: 30
