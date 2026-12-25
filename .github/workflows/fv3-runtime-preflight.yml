@@ -166,7 +166,7 @@ jobs:
           echo "=== Candidate FV3GFS input directories ==="
           find case-data/gst -type d | grep -E 'FV3GFS|grib2|2019061518' | head -n 80 || true
           echo "=== GRIB2 input count ==="
-          find case-data/gst -type f \\( -iname '*.grb2' -o -iname '*.grib2' -o -iname '*.grb' \\) | wc -l
+          find case-data/gst -type f | awk 'tolower($0) ~ /\\.(grb2|grib2|grb)$/ { count++ } END { print count+0 }'
           echo "=== Final disk ==="
           df -hT "$GITHUB_WORKSPACE"
 
