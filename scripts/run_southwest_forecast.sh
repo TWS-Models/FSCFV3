@@ -57,8 +57,12 @@ run_task() {
   echo "================================================================"
   echo "STARTING $task"
   echo "================================================================"
+  local started ended elapsed
+  started=$(date +%s)
   bash "./$task.sh" 2>&1 | tee "$EXPTDIR/log.$task"
-  echo "COMPLETED $task"
+  ended=$(date +%s)
+  elapsed=$((ended - started))
+  printf "COMPLETED %s in %02d:%02d:%02d (hh:mm:ss)\n" "$task" "$((elapsed / 3600))" "$(((elapsed % 3600) / 60))" "$((elapsed % 60))"
 }
 
 # Standalone SRW task order: prepare grid, stage forcing, initialize, then run.
