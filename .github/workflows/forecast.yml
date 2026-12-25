@@ -70,7 +70,7 @@ jobs:
           git -C srw describe --tags --always
           test -f srw/ush/generate_FV3LAM_wflow.py
           test -f srw/ush/machine/linux.yaml
-          (cd srw && ./manage_externals/checkout_externals)
+          (cd srw && ./manage_externals/checkout_externals ufs-weather-model ufs_utils upp)
 
       - name: Download and extract official SRW fixed data
         shell: bash
@@ -149,6 +149,14 @@ jobs:
             --entrypoint /bin/bash \
             "$SRW_IMAGE" /work/fscfv3/scripts/run_southwest_forecast.sh
 
+      # The container runs as root and leaves some files unreadable to the
+      # runner user, which makes upload-artifact fail with EACCES.
+      - name: Make outputs readable
+        if: always()
+        shell: bash
+        run: |
+          if [ -d expt_dirs ]; then sudo chown -R "$(id -u):$(id -g)" expt_dirs && chmod -R u+rwX expt_dirs; fi
+
       - name: Report memory and disk after failure
         if: failure()
         shell: bash
@@ -163,7 +171,11 @@ jobs:
         with:
           name: fscfv3-southwest-${{ inputs.cycle }}-${{ inputs.forecast_hours }}h
           path: |
-            expt_dirs/southwest/
+            expt_dirs/southwest/**/dynf*.nc
+            expt_dirs/southwest/**/phyf*.nc
+            expt_dirs/southwest/**/log*
+            expt_dirs/southwest/**/*.nml
+            expt_dirs/southwest/**/model_configure
             srw/ush/log.generate_FV3LAM_wflow
             srw/ush/config.yaml
             ufs-model-ldd.txt

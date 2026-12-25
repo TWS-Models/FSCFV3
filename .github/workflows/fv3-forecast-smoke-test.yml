@@ -21,7 +21,7 @@ jobs:
   forecast:
     name: Run official UFS SRW FV3-LAM 12-hour case
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 350
     env:
       SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack@sha256:38356e10a4b29348fa14ca27ec7dd20e3bd13acb9f3ade60da9d85b7dddcc75b
       CASE_BASE: https://noaa-ufs-srw-pds.s3.amazonaws.com/experiment-user-cases/release-public-v3.0.0/out-of-the-box
@@ -162,6 +162,14 @@ jobs:
             --entrypoint /bin/bash \
             "$SRW_IMAGE" /work/fscfv3/scripts/run_srw_smoke_test.sh
 
+      # The container runs as root and leaves some files unreadable to the
+      # runner user, which makes upload-artifact fail with EACCES.
+      - name: Make outputs readable
+        if: always()
+        shell: bash
+        run: |
+          if [ -d expt_dirs ]; then sudo chown -R "$(id -u):$(id -g)" expt_dirs && chmod -R u+rwX expt_dirs; fi
+
       - name: Report memory and disk after a failure
         if: failure()
         shell: bash
@@ -176,7 +184,11 @@ jobs:
         with:
           name: fscfv3-fv3-12h-smoke-forecast
           path: |
-            expt_dirs/fscfv3-smoke-2019061518/
+            expt_dirs/fscfv3-smoke-2019061518/**/dynf*.nc
+            expt_dirs/fscfv3-smoke-2019061518/**/phyf*.nc
+            expt_dirs/fscfv3-smoke-2019061518/**/log*
+            expt_dirs/fscfv3-smoke-2019061518/**/*.nml
+            expt_dirs/fscfv3-smoke-2019061518/**/model_configure
             srw/ush/log.generate_FV3LAM_wflow
             srw/ush/config.yaml
             ufs-model-ldd.txt
