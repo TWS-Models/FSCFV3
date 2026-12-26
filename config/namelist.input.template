@@ -59,7 +59,7 @@
  ra_lw_physics       = 4,
  ra_sw_physics       = 4,
  ghg_input           = 0,
- radt                = 5,
+ radt                = 15,
  sf_sfclay_physics   = 5,
  sf_surface_physics  = 4,
  bl_pbl_physics      = 5,
