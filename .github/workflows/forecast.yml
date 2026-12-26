@@ -99,16 +99,9 @@ jobs:
           set -euo pipefail
           mkdir -p case-data/fix
           curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/fix_data.tgz" -o case-data/fix_data.tgz
-          gzip -t case-data/fix_data.tgz
-          tar -tzf case-data/fix_data.tgz > case-data/fix-members.txt
-          required_bytes=$(tar -tvzf case-data/fix_data.tgz | awk '$1 ~ /^-/ { total += $3 } END { printf "%.0f", total }')
-          available_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | tail -n 1 | tr -d '[:space:]')
-          if [[ ! "$required_bytes" =~ ^[0-9]+$ ]] || [ "$available_bytes" -lt $((required_bytes + 3 * 1024 * 1024 * 1024)) ]; then
-            echo "::error::Insufficient disk space or unable to calculate extraction size."
-            df -hT "$GITHUB_WORKSPACE"
-            exit 1
-          fi
-          tar --no-same-owner -xzf case-data/fix_data.tgz -C case-data/fix
+          # Decompress this ~15 GB archive once. A truncated or corrupt download
+          # makes tar fail here.
+          tar --no-same-owner -xvzf case-data/fix_data.tgz -C case-data/fix > case-data/fix-members.txt
           rm -f case-data/fix_data.tgz
           test -d case-data/fix/fix/fix_am
           df -hT "$GITHUB_WORKSPACE"
@@ -122,13 +115,12 @@ jobs:
           dir="gfs-data/$CYCLE"
           mkdir -p "$dir"
           source fscfv3/scripts/gfs.sh
+          download_gfs_range "$CYCLE" "$dir" "$FCST_HOURS"
           for fhr in $(seq 0 3 "$FCST_HOURS"); do
-            download_gfs_file "$CYCLE" "$fhr" "$dir"
             name=$(gfs_filename "$CYCLE" "$fhr")
             test -s "$dir/$name.grib2"
             [[ "$(head -c 4 "$dir/$name.grib2")" == GRIB ]] || { echo "::error::Invalid GRIB2: $name"; exit 1; }
             mv "$dir/$name.grib2" "$dir/$name"
-            sleep "$GFS_REQUEST_PAUSE"
           done
           df -hT "$GITHUB_WORKSPACE"
 

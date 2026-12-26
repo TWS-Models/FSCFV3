@@ -1,4 +1,4 @@
-# FSCFV3 custom Southwest U.S. 15-km FV3-LAM experiment.
+# FSCFV3 custom Southern California / offshore 15-km FV3-LAM experiment.
 # Regional GFS-forced FV3-LAM domain; this is not the global operational GFS.
 metadata:
   description: "FSCFV3 Southwest U.S. 15-km FV3-LAM grid"
@@ -14,12 +14,12 @@ workflow:
   PREEXISTING_DIR_METHOD: rename
   VERBOSE: true
 task_make_grid:
-  ESGgrid_LON_CTR: -112.5
-  ESGgrid_LAT_CTR: 35.0
+  ESGgrid_LON_CTR: -121.5
+  ESGgrid_LAT_CTR: 32.8
   ESGgrid_DELX: 15000.0
   ESGgrid_DELY: 15000.0
-  ESGgrid_NX: 120
-  ESGgrid_NY: 100
+  ESGgrid_NX: 90
+  ESGgrid_NY: 42
   ESGgrid_WIDE_HALO_WIDTH: 6
   ESGgrid_PAZI: 0.0
 task_get_extrn_ics:
@@ -42,14 +42,14 @@ task_run_fcst:
   WRTCMP_write_groups: 1
   WRTCMP_write_tasks_per_group: 1
   WRTCMP_output_grid: lambert_conformal
-  WRTCMP_cen_lon: -112.5
-  WRTCMP_cen_lat: 35.0
-  WRTCMP_stdlat1: 35.0
-  WRTCMP_stdlat2: 35.0
-  WRTCMP_lon_lwr_left: -121.121742
-  WRTCMP_lat_lwr_left: 28.411360
-  WRTCMP_nx: 114
-  WRTCMP_ny: 94
+  WRTCMP_cen_lon: -121.5
+  WRTCMP_cen_lat: 32.8
+  WRTCMP_stdlat1: 32.8
+  WRTCMP_stdlat2: 32.8
+  WRTCMP_lon_lwr_left: -127.979534
+  WRTCMP_lat_lwr_left: 30.268646
+  WRTCMP_nx: 84
+  WRTCMP_ny: 36
   WRTCMP_dx: 15000.0
   WRTCMP_dy: 15000.0
 task_run_post:
