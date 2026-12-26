@@ -47,6 +47,8 @@ python ush/generate_FV3LAM_wflow.py --config config.yaml
 
 export EXPTDIR=/work/expt_dirs/southwest
 export USHdir=/work/srw/ush
+export JOBSdir=/work/srw/jobs
+export SCRIPTSdir=/work/srw/scripts
 test -d "$EXPTDIR"
 cp -f "$USHdir"/wrappers/*.sh "$EXPTDIR"/
 cd "$EXPTDIR"
