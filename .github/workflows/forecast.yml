@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: "Run ID of a successful FV3 build containing ufs_model and chgres_cube"
-        required: true
+        description: "FV3 build run ID (blank = last successful build on main)"
+        required: false
         type: string
       cycle:
-        description: "GFS cycle YYYYMMDDHH"
-        required: true
+        description: "GFS cycle YYYYMMDDHH (blank = newest available)"
+        required: false
         type: string
       forecast_hours:
         description: "Forecast length"
@@ -35,6 +35,7 @@ jobs:
       SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack@sha256:38356e10a4b29348fa14ca27ec7dd20e3bd13acb9f3ade60da9d85b7dddcc75b
       CASE_BASE: https://noaa-ufs-srw-pds.s3.amazonaws.com/experiment-user-cases/release-public-v3.0.0/out-of-the-box
       CYCLE: ${{ inputs.cycle }}
+      BUILD_RUN_ID: ${{ inputs.build_run_id }}
       FCST_HOURS: ${{ inputs.forecast_hours }}
     steps:
       - name: Reclaim runner disk
@@ -53,13 +54,33 @@ jobs:
         with:
           path: fscfv3
 
+      - name: Resolve build run and GFS cycle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BUILD_RUN_ID" ]; then
+            BUILD_RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow fv3-build.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$BUILD_RUN_ID" ] || { echo "::error::No successful FV3 build found. Run the FV3 build workflow first."; exit 1; }
+          fi
+          if [ -z "$CYCLE" ]; then
+            source fscfv3/scripts/gfs.sh
+            now=$(date -u +%s)
+            candidate=$(date -u -d "@$((now - now % 21600))" +%Y%m%d%H)
+            CYCLE=$(gfs_latest_available_cycle "$candidate" "$FCST_HOURS")
+          fi
+          echo "BUILD_RUN_ID=$BUILD_RUN_ID" >> "$GITHUB_ENV"
+          echo "CYCLE=$CYCLE" >> "$GITHUB_ENV"
+          echo "Using FV3 build $BUILD_RUN_ID and GFS cycle $CYCLE" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Download compiled FV3 executables
         uses: actions/download-artifact@v4
         with:
           name: fscfv3-srw-v3.0.0-exec
           path: fv3-exec
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.build_run_id }}
+          run-id: ${{ env.BUILD_RUN_ID }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Clone pinned UFS SRW v3.0.0 source and externals
@@ -169,7 +190,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fscfv3-southwest-${{ inputs.cycle }}-${{ inputs.forecast_hours }}h
+          name: fscfv3-southwest-${{ env.CYCLE }}-${{ inputs.forecast_hours }}h
           path: |
             expt_dirs/southwest/**/dynf*.nc
             expt_dirs/southwest/**/phyf*.nc
