@@ -1,7 +1,7 @@
-# FSCFV3 custom Southwest U.S. 10-km FV3-LAM experiment.
+# FSCFV3 custom Southwest U.S. 15-km FV3-LAM experiment.
 # Regional GFS-forced FV3-LAM domain; this is not the global operational GFS.
 metadata:
-  description: "FSCFV3 Southwest U.S. 10-km FV3-LAM grid"
+  description: "FSCFV3 Southwest U.S. 15-km FV3-LAM grid"
 user:
   RUN_ENVIR: community
 workflow:
@@ -16,10 +16,10 @@ workflow:
 task_make_grid:
   ESGgrid_LON_CTR: -112.5
   ESGgrid_LAT_CTR: 35.0
-  ESGgrid_DELX: 10000.0
-  ESGgrid_DELY: 10000.0
-  ESGgrid_NX: 180
-  ESGgrid_NY: 150
+  ESGgrid_DELX: 15000.0
+  ESGgrid_DELY: 15000.0
+  ESGgrid_NX: 120
+  ESGgrid_NY: 100
   ESGgrid_WIDE_HALO_WIDTH: 6
   ESGgrid_PAZI: 0.0
 task_get_extrn_ics:
@@ -34,7 +34,7 @@ task_get_extrn_lbcs:
   USE_USER_STAGED_EXTRN_FILES: true
   EXTRN_MDL_SOURCE_BASEDIR_LBCS: "/work/gfs-data/__CYCLE__"
 task_run_fcst:
-  DT_ATMOS: 60
+  DT_ATMOS: 200
   LAYOUT_X: 3
   LAYOUT_Y: 1
   BLOCKSIZE: 40
@@ -46,11 +46,11 @@ task_run_fcst:
   WRTCMP_cen_lat: 35.0
   WRTCMP_stdlat1: 35.0
   WRTCMP_stdlat2: 35.0
-  WRTCMP_lon_lwr_left: -121.281688
-  WRTCMP_lat_lwr_left: 28.243339
-  WRTCMP_nx: 174
-  WRTCMP_ny: 144
-  WRTCMP_dx: 10000.0
-  WRTCMP_dy: 10000.0
+  WRTCMP_lon_lwr_left: -121.121742
+  WRTCMP_lat_lwr_left: 28.411360
+  WRTCMP_nx: 114
+  WRTCMP_ny: 94
+  WRTCMP_dx: 15000.0
+  WRTCMP_dy: 15000.0
 task_run_post:
-  POST_OUTPUT_DOMAIN_NAME: FSCFV3_SW_10km
+  POST_OUTPUT_DOMAIN_NAME: FSCFV3_SW_15km

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the FSCFV3 Southwest 10-km FV3-LAM forecast inside the NOAA SRW image.
+# Run the FSCFV3 Southwest 15-km FV3-LAM forecast inside the NOAA SRW image.
 set -euo pipefail
 : "${CYCLE:?CYCLE is required}" "${FCST_HOURS:?FCST_HOURS is required}"
 cd /work/srw
@@ -43,6 +43,7 @@ python -m pip install --disable-pip-version-check --no-cache-dir \
 
 echo "=== Generate Southwest experiment ==="
 python /work/fscfv3/scripts/make_southwest_config.py "$CYCLE" "$FCST_HOURS" ush/config.yaml
+python /work/fscfv3/scripts/set_acoustic_steps.py parm/FV3.input.yml
 python ush/generate_FV3LAM_wflow.py --config config.yaml
 
 export EXPTDIR=/work/expt_dirs/southwest
