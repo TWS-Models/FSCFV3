@@ -3,7 +3,7 @@
 # time to a prerelease for this run. Stops after forecast.done appears.
 set -uo pipefail
 
-tag="frames-\${GITHUB_RUN_ID}-\${GITHUB_RUN_ATTEMPT}"
+tag="frames-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 mkdir -p frames
 declare -A sent
 created=0
@@ -32,14 +32,14 @@ publish() { # $1 = 1 once the model has stopped
   local files f png i n
   shopt -s nullglob
   files=(run/wrf/wrfout_d01_*)
-  n=\${#files[@]}
+  n=${#files[@]}
   # The newest file may still be being written while the model runs.
   if (( ! $1 )); then n=$((n - 1)); fi
   for ((i = 0; i < n; i++)); do
-    f=\${files[i]}
-    [[ -z \${sent[$f]:-} ]] || continue
-    png="frames/refl_\${f##*wrfout_d01_}.png"
-    png=\${png//:/-}
+    f=${files[i]}
+    [[ -z ${sent[$f]:-} ]] || continue
+    png="frames/refl_${f##*wrfout_d01_}.png"
+    png=${png//:/-}
     plot "$f" "$png" || { failed=1; continue; }
     if (( ! created )); then
       gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
