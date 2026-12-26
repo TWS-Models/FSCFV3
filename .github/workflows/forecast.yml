@@ -1,4 +1,5 @@
 name: forecast
+
 on:
   workflow_dispatch:
     inputs:
