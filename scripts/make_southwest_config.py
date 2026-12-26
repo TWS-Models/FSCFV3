@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the SRW config for the FSCFV3 Southwest 10-km experiment."""
+"""Build the SRW config for the FSCFV3 Southwest 15-km experiment."""
 import os
 import sys
 from pathlib import Path
