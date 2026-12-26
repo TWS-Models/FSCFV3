@@ -33,7 +33,7 @@ gfs_cycle_valid() {
 gfs_cycle_available() {
   local cycle=$1 hours=${2:-168} ymd hh fhr url
   gfs_cycle_valid "$cycle" || return 1
-  [[ "$hours" =~ ^(6|24|48|72|168)$ ]] || return 1
+  [[ "$hours" =~ ^(6|12|24|48|72|168)$ ]] || return 1
   ymd=${cycle:0:8}; hh=${cycle:8:2}
 
   # Require both the analysis and the final boundary file needed by this run.
