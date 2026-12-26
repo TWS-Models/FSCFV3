@@ -1,12 +1,7 @@
 name: forecast
-
 on:
   workflow_dispatch:
     inputs:
-      build_run_id:
-        description: "FV3 build run ID (blank = last successful build on main)"
-        required: false
-        type: string
       cycle:
         description: "GFS cycle YYYYMMDDHH (blank = newest available)"
         required: false
@@ -16,213 +11,193 @@ on:
         required: true
         type: choice
         default: "6"
-        options: ["6", "12", "24", "48", "72", "168"]
+        options: ["6", "24", "48", "72", "168"]
 
 permissions:
-  actions: read
   contents: write   # per-frame uploads to a prerelease
+  packages: write   # WRF image in GHCR
+  pages: write
+  id-token: write
 
 concurrency:
-  group: fscfv3-southwest-15km-forecast
+  group: fscfv3-wrf-forecast
   cancel-in-progress: false
 
 jobs:
+  # Compiles WRF/WPS only when no image exists for this Dockerfile and patch.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs:
+      image: \${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Name the WRF image
+        id: name
+        env:
+          TAG: \${{ hashFiles('Dockerfile', 'scripts/patch_wrf.py') }}
+        run: echo "image=ghcr.io/\${GITHUB_REPOSITORY,,}/wrf:\${TAG:0:16}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.GITHUB_TOKEN }}
+      - name: Check for an existing image
+        id: have
+        run: |
+          if docker manifest inspect "\${{ steps.name.outputs.image }}" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Free disk space
+        if: steps.have.outputs.found != 'true'
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@v3
+        if: steps.have.outputs.found != 'true'
+      - uses: docker/build-push-action@v6
+        if: steps.have.outputs.found != 'true'
+        with:
+          context: .
+          push: true
+          tags: \${{ steps.name.outputs.image }}
+          labels: org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   forecast:
-    name: Run FV3-LAM Southwest 15-km forecast
+    name: Run WRF Southwest + Pacific 15-km forecast
+    needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    environment:
+      name: github-pages
+      url: \${{ steps.deployment.outputs.page_url }}
     env:
-      SRW_IMAGE: noaaepic/rocky9-gcc13.3.1-spack-stack@sha256:38356e10a4b29348fa14ca27ec7dd20e3bd13acb9f3ade60da9d85b7dddcc75b
-      CASE_BASE: https://noaa-ufs-srw-pds.s3.amazonaws.com/experiment-user-cases/release-public-v3.0.0/out-of-the-box
-      CYCLE: ${{ inputs.cycle }}
-      BUILD_RUN_ID: ${{ inputs.build_run_id }}
-      FCST_HOURS: ${{ inputs.forecast_hours }}
+      IMAGE: \${{ needs.image.outputs.image }}
+      FORECAST_HOURS: \${{ inputs.forecast_hours }}
+      REQUESTED_CYCLE: \${{ inputs.cycle }}
+      # GFS subset: must stay wider than the model domain (136W-113W, 29N-38N).
+      GFS_LEFTLON: "-140"
+      GFS_RIGHTLON: "-109"
+      GFS_TOPLAT: "42"
+      GFS_BOTTOMLAT: "26"
+      GFS_REQUEST_PAUSE: "2"
     steps:
       - name: Reclaim runner disk
-        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - name: Select GFS cycle and history interval
         run: |
           set -euo pipefail
-          for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules /usr/local/share/powershell /usr/local/julia*; do
-            if [ -e "$path" ]; then sudo rm -rf -- "$path"; fi
-          done
-          sudo apt-get clean
-          sudo rm -rf /var/lib/apt/lists/* /tmp/*
-          df -hT /
-
-      - name: Check out FSCFV3 scripts
-        uses: actions/checkout@v4
-        with:
-          path: fscfv3
-
-      - name: Resolve build run and GFS cycle
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ -z "$BUILD_RUN_ID" ]; then
-            BUILD_RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow fv3-build.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-            [ -n "$BUILD_RUN_ID" ] || { echo "::error::No successful FV3 build found. Run the FV3 build workflow first."; exit 1; }
-          fi
-          if [ -z "$CYCLE" ]; then
-            source fscfv3/scripts/gfs.sh
+          source scripts/gfs.sh
+          cycle="$REQUESTED_CYCLE"
+          if [ -z "$cycle" ]; then
             now=$(date -u +%s)
-            candidate=$(date -u -d "@$((now - now % 21600))" +%Y%m%d%H)
-            CYCLE=$(gfs_latest_available_cycle "$candidate" "$FCST_HOURS")
+            cycle=$(date -u -d "@$((now - now % 21600))" +%Y%m%d%H)
           fi
-          echo "BUILD_RUN_ID=$BUILD_RUN_ID" >> "$GITHUB_ENV"
-          echo "CYCLE=$CYCLE" >> "$GITHUB_ENV"
-          echo "Using FV3 build $BUILD_RUN_ID and GFS cycle $CYCLE" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Download compiled FV3 executables
-        uses: actions/download-artifact@v4
-        with:
-          name: fscfv3-srw-v3.0.0-exec
-          path: fv3-exec
-          repository: ${{ github.repository }}
-          run-id: ${{ env.BUILD_RUN_ID }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Clone pinned UFS SRW v3.0.0 source and externals
-        shell: bash
-        run: |
-          set -euo pipefail
-          git clone --depth 1 --branch ufs-srw-v3.0.0 https://github.com/ufs-community/ufs-srweather-app.git srw
-          git -C srw describe --tags --always
-          test -f srw/ush/generate_FV3LAM_wflow.py
-          test -f srw/ush/machine/linux.yaml
-          (cd srw && ./manage_externals/checkout_externals ufs-weather-model ufs_utils upp)
-
-      - name: Download and extract official SRW fixed data
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p case-data/fix
-          # Unpack the ~15 GB archive while it downloads. A truncated or corrupt
-          # stream makes tar fail, and the whole attempt is repeated.
-          for attempt in 1 2 3; do
-            if curl --fail --location --silent --show-error "$CASE_BASE/fix_data.tgz" |
-              tar --no-same-owner -xvzf - -C case-data/fix > case-data/fix-members.txt; then break; fi
-            [ "$attempt" -lt 3 ] || { echo "::error::Could not download the fixed data."; exit 1; }
-            rm -rf case-data/fix/fix
-            sleep 10
-          done
-          test -d case-data/fix/fix/fix_am
-          df -hT "$GITHUB_WORKSPACE"
+          cycle=$(gfs_latest_available_cycle "$cycle" "$FORECAST_HOURS")
+          interval=60
+          if [ "$FORECAST_HOURS" -gt 48 ]; then interval=180; fi
+          echo "CYCLE=$cycle" >> "$GITHUB_ENV"
+          echo "HISTORY_INTERVAL=$interval" >> "$GITHUB_ENV"
+          echo "GFS cycle $cycle, $FORECAST_HOURS h" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Download GFS initial and boundary files
-        shell: bash
         run: |
           set -euo pipefail
-          [[ "$CYCLE" =~ ^[0-9]{8}(00|06|12|18)$ ]] || { echo "::error::Invalid GFS cycle: $CYCLE"; exit 2; }
-          case "$FCST_HOURS" in 6|12|24|48|72|168) ;; *) echo "::error::Unsupported forecast length: $FCST_HOURS"; exit 2;; esac
-          dir="gfs-data/$CYCLE"
-          mkdir -p "$dir"
-          source fscfv3/scripts/gfs.sh
-          download_gfs_range "$CYCLE" "$dir" "$FCST_HOURS"
-          for fhr in $(seq 0 3 "$FCST_HOURS"); do
-            name=$(gfs_filename "$CYCLE" "$fhr")
-            test -s "$dir/$name.grib2"
-            [[ "$(head -c 4 "$dir/$name.grib2")" == GRIB ]] || { echo "::error::Invalid GRIB2: $name"; exit 1; }
-            mv "$dir/$name.grib2" "$dir/$name"
-          done
-          df -hT "$GITHUB_WORKSPACE"
+          source scripts/gfs.sh
+          mkdir -p "gfs-data/$CYCLE"
+          download_gfs_range "$CYCLE" "gfs-data/$CYCLE" "$FORECAST_HOURS"
 
-      - name: Prepare FV3 runtime container
-        shell: bash
+      - name: Pull WRF image
         run: |
-          set -euo pipefail
-          test -s fv3-exec/ufs_model
-          test -s fv3-exec/chgres_cube
-          find fv3-exec -maxdepth 1 -type f ! -name build_settings.yaml -exec chmod 755 {} +
-          mkdir -p srw/exec
-          cp -a fv3-exec/. srw/exec/
-          test -x srw/exec/ufs_model
-          test -x srw/exec/chgres_cube
-          docker pull "$SRW_IMAGE"
-          docker image inspect "$SRW_IMAGE" --format 'Image={{.Id}} OS={{.Os}} ARCH={{.Architecture}}'
+          echo "\${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "\${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
 
-      - name: Add swap for surface-climatology regridding
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo fallocate -l 16G /swapfile-fv3
-          sudo chmod 600 /swapfile-fv3
-          sudo mkswap /swapfile-fv3
-          sudo swapon /swapfile-fv3
-          free -h
-          df -hT "$GITHUB_WORKSPACE"
-
-      - name: Restore surface climatology
-        id: sfc
+      # The static geography is rebuilt automatically whenever the domain changes.
+      - name: Restore domain geography
+        id: geo
         uses: actions/cache/restore@v4
         with:
-          path: sfc-cache
-          key: sfc-climo-srw3.0.0-${{ hashFiles('fscfv3/config/socal_fv3.yaml') }}
+          path: |
+            static/geo_em.d01.nc
+            static/domain.png
+          key: geo-\${{ hashFiles('config/domain.env', 'config/namelist.wps.template', 'scripts/make_geo.sh') }}
 
-      - name: Install frame plotting packages
+      - name: Install plotting packages
         run: python3 -m pip install -q numpy netCDF4 matplotlib
 
-      - name: Generate SRW experiment and run FV3
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build domain geography
+        if: steps.geo.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          bash fscfv3/scripts/publish_frames.sh & publisher=$!
+          mkdir -p "$RUNNER_TEMP/geog"
+          curl -fsSL --retry 5 --retry-delay 10 https://www2.mmm.ucar.edu/wrf/src/wps_files/geog_high_res_mandatory.tar.gz |
+            tar -xz -C "$RUNNER_TEMP/geog"
+          topo=$(find "$RUNNER_TEMP/geog" -maxdepth 3 -type d -name topo_gmted2010_30s -print -quit)
+          [ -n "$topo" ] || { echo "::error::topo_gmted2010_30s not found"; exit 1; }
+          docker run --rm -v "$PWD":/work -v "$(dirname "$topo")":/geog:ro "$IMAGE" bash /work/scripts/make_geo.sh
+          sudo chown -R "$(id -u):$(id -g)" static
+          sudo rm -rf "$RUNNER_TEMP/geog"
+
+      - name: Save domain geography
+        if: steps.geo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            static/geo_em.d01.nc
+            static/domain.png
+          key: \${{ steps.geo.outputs.cache-primary-key }}
+
+      - name: Run WRF
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "output/$CYCLE"
+          rm -f forecast.done
+          bash scripts/publish_wrf_frames.sh & publisher=$!
           rc=0
-          docker run --rm \
-            --shm-size=2g \
-            --ulimit stack=-1 \
-            -v "$GITHUB_WORKSPACE:/work" \
-            -e CYCLE -e FCST_HOURS \
-            -w /work/srw \
-            --entrypoint /bin/bash \
-            "$SRW_IMAGE" /work/fscfv3/scripts/run_southwest_forecast.sh || rc=$?
+          docker run --rm --shm-size=1g \
+            -e CYCLE -e FORECAST_HOURS -e HISTORY_INTERVAL -e GFS_REQUEST_PAUSE \
+            -e GFS_LEFTLON -e GFS_RIGHTLON -e GFS_TOPLAT -e GFS_BOTTOMLAT \
+            -e WRF_NTASKS=4 \
+            -v "$PWD":/work "$IMAGE" bash /work/scripts/run_forecast.sh || rc=$?
           touch forecast.done
           wait "$publisher" || echo "::warning::Frame publishing failed"
           exit "$rc"
 
-      # Saved even if the model fails later, so the next run can reuse it.
-      - name: Save surface climatology
-        if: always() && steps.sfc.outputs.cache-hit != 'true' && hashFiles('sfc-cache/*.nc') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: sfc-cache
-          key: ${{ steps.sfc.outputs.cache-primary-key }}
-
-      # The container runs as root and leaves some files unreadable to the
-      # runner user, which makes upload-artifact fail with EACCES.
       - name: Make outputs readable
         if: always()
-        shell: bash
         run: |
-          if [ -d expt_dirs ]; then sudo chown -R "$(id -u):$(id -g)" expt_dirs && chmod -R u+rwX expt_dirs; fi
+          for d in output run; do
+            if [ -d "$d" ]; then sudo chown -R "$(id -u):$(id -g)" "$d"; fi
+          done
 
-      - name: Report memory and disk after failure
-        if: failure()
-        shell: bash
+      - name: Make output filenames Windows-compatible
         run: |
-          free -h
-          df -hT "$GITHUB_WORKSPACE"
-          sudo dmesg | grep -iE "out of memory|oom-kill|killed process" | tail -n 20 || true
+          find "output/$CYCLE" -depth -name '*:*' -exec bash -c 'b=$(basename "$1"); mv -n "$1" "$(dirname "$1")/\${b//:/-}"' _ {} \;
 
-      - name: Upload FV3 forecast, logs, and diagnostics
+      - name: Upload forecast output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fscfv3-southwest-${{ env.CYCLE }}-${{ inputs.forecast_hours }}h
+          name: fscfv3-wrf-\${{ env.CYCLE }}-\${{ env.FORECAST_HOURS }}h
           path: |
-            expt_dirs/southwest/**/dynf*.nc
-            expt_dirs/southwest/**/phyf*.nc
-            frames/*.png
-            expt_dirs/southwest/**/log*
-            expt_dirs/southwest/**/*.nml
-            expt_dirs/southwest/**/model_configure
-            srw/ush/log.generate_FV3LAM_wflow
-            srw/ush/config.yaml
-            ufs-model-ldd.txt
-            chgres-ldd.txt
-            case-data/fix-members.txt
-          if-no-files-found: warn
+            output/
+            static/domain.png
+            run/wps/*.log
+            run/wrf/rsl.*
+            run/wrf/namelist.input
           retention-days: 7
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: output/\${{ env.CYCLE }}/site
+
+      - name: Deploy forecast website
+        id: deployment
+        uses: actions/deploy-pages@v4
