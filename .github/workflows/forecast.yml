@@ -29,23 +29,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     outputs:
-      image: \${{ steps.name.outputs.image }}
+      image: ${{ steps.name.outputs.image }}
     steps:
       - uses: actions/checkout@v4
       - name: Name the WRF image
         id: name
         env:
-          TAG: \${{ hashFiles('Dockerfile', 'scripts/patch_wrf.py') }}
-        run: echo "image=ghcr.io/\${GITHUB_REPOSITORY,,}/wrf:\${TAG:0:16}" >> "$GITHUB_OUTPUT"
+          TAG: ${{ hashFiles('Dockerfile', 'scripts/patch_wrf.py') }}
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/wrf:${TAG:0:16}" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: \${{ github.actor }}
-          password: \${{ secrets.GITHUB_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Check for an existing image
         id: have
         run: |
-          if docker manifest inspect "\${{ steps.name.outputs.image }}" >/dev/null 2>&1; then
+          if docker manifest inspect "${{ steps.name.outputs.image }}" >/dev/null 2>&1; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Free disk space
@@ -58,8 +58,8 @@ jobs:
         with:
           context: .
           push: true
-          tags: \${{ steps.name.outputs.image }}
-          labels: org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+          tags: ${{ steps.name.outputs.image }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -70,11 +70,11 @@ jobs:
     timeout-minutes: 350
     environment:
       name: github-pages
-      url: \${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}
     env:
-      IMAGE: \${{ needs.image.outputs.image }}
-      FORECAST_HOURS: \${{ inputs.forecast_hours }}
-      REQUESTED_CYCLE: \${{ inputs.cycle }}
+      IMAGE: ${{ needs.image.outputs.image }}
+      FORECAST_HOURS: ${{ inputs.forecast_hours }}
+      REQUESTED_CYCLE: ${{ inputs.cycle }}
       # GFS subset: must stay wider than the model domain (136W-113W, 29N-38N).
       GFS_LEFTLON: "-140"
       GFS_RIGHTLON: "-109"
@@ -114,7 +114,7 @@ jobs:
 
       - name: Pull WRF image
         run: |
-          echo "\${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "\${{ github.actor }}" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker pull "$IMAGE"
 
       # The static geography is rebuilt automatically whenever the domain changes.
@@ -125,7 +125,7 @@ jobs:
           path: |
             static/geo_em.d01.nc
             static/domain.png
-          key: geo-\${{ hashFiles('config/domain.env', 'config/namelist.wps.template', 'scripts/make_geo.sh') }}
+          key: geo-${{ hashFiles('config/domain.env', 'config/namelist.wps.template', 'scripts/make_geo.sh') }}
 
       - name: Install plotting packages
         run: python3 -m pip install -q numpy netCDF4 matplotlib
@@ -150,11 +150,11 @@ jobs:
           path: |
             static/geo_em.d01.nc
             static/domain.png
-          key: \${{ steps.geo.outputs.cache-primary-key }}
+          key: ${{ steps.geo.outputs.cache-primary-key }}
 
       - name: Run WRF
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "output/$CYCLE"
@@ -179,13 +179,13 @@ jobs:
 
       - name: Make output filenames Windows-compatible
         run: |
-          find "output/$CYCLE" -depth -name '*:*' -exec bash -c 'b=$(basename "$1"); mv -n "$1" "$(dirname "$1")/\${b//:/-}"' _ {} \;
+          find "output/$CYCLE" -depth -name '*:*' -exec bash -c 'b=$(basename "$1"); mv -n "$1" "$(dirname "$1")/${b//:/-}"' _ {} \;
 
       - name: Upload forecast output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fscfv3-wrf-\${{ env.CYCLE }}-\${{ env.FORECAST_HOURS }}h
+          name: fscfv3-wrf-${{ env.CYCLE }}-${{ env.FORECAST_HOURS }}h
           path: |
             output/
             static/domain.png
@@ -196,7 +196,7 @@ jobs:
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: output/\${{ env.CYCLE }}/site
+          path: output/${{ env.CYCLE }}/site
 
       - name: Deploy forecast website
         id: deployment
