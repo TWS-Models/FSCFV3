@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Regional GFS 0.25-degree input helpers for FSCWRF.
 # NOAA NOMADS performs the geographic GRIB2 subset server-side so the workflow
-# never downloads full global files. Requests are spaced by 10 seconds in
-# accordance with NOMADS guidance.
+# never downloads full global files. Each download worker pauses 10 seconds
+# between requests, in accordance with NOMADS guidance.
 set -euo pipefail
 
 NOMADS_GFS_FILTER=${NOMADS_GFS_FILTER:-https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl}
-GFS_LEFTLON=${GFS_LEFTLON:--125}
-GFS_RIGHTLON=${GFS_RIGHTLON:--94}
-GFS_TOPLAT=${GFS_TOPLAT:-49}
-GFS_BOTTOMLAT=${GFS_BOTTOMLAT:-20}
+GFS_LEFTLON=${GFS_LEFTLON:--132}
+GFS_RIGHTLON=${GFS_RIGHTLON:--111}
+GFS_TOPLAT=${GFS_TOPLAT:-39}
+GFS_BOTTOMLAT=${GFS_BOTTOMLAT:-27}
 GFS_REQUEST_PAUSE=${GFS_REQUEST_PAUSE:-10}
+GFS_PARALLEL=${GFS_PARALLEL:-4}
 
 gfs_filename() {
   local cycle="$1" fhr="$2" hh ff
@@ -73,7 +74,7 @@ download_gfs_file() {
   tmp="$target.part"
   rm -f "$tmp"
   echo "NOMADS regional subset: $filename ($GFS_LEFTLON..$GFS_RIGHTLON W, $GFS_BOTTOMLAT..$GFS_TOPLAT N)"
-  curl -fL --retry 4 --retry-delay 8 --retry-connrefused --get \
+  curl -fsSL --retry 4 --retry-delay 8 --retry-connrefused --get \
     --data-urlencode "file=$filename" \
     --data-urlencode "all_lev=on" \
     --data-urlencode "all_var=on" \
@@ -90,6 +91,17 @@ download_gfs_file() {
     return 1
   fi
   mv "$tmp" "$target"
+}
+
+# Download f000..fHOURS (3-hourly) with GFS_PARALLEL workers. Returns non-zero
+# if any file fails.
+download_gfs_range() {
+  local cycle=$1 outdir=$2 hours=$3
+  export -f gfs_filename download_gfs_file
+  export NOMADS_GFS_FILTER GFS_LEFTLON GFS_RIGHTLON GFS_TOPLAT GFS_BOTTOMLAT GFS_REQUEST_PAUSE
+  seq 0 3 "$hours" | xargs -P "$GFS_PARALLEL" -I{} bash -c \
+    'set -euo pipefail; download_gfs_file "$1" "$2" "$3"; sleep "$GFS_REQUEST_PAUSE"' \
+    _ "$cycle" {} "$outdir"
 }
 
 download_gfs_cycle() {

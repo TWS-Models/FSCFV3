@@ -73,7 +73,21 @@ run_task run_make_grid
 run_task run_get_ics
 run_task run_get_lbcs
 run_task run_make_orog
-run_task run_make_sfc_climo
+# Surface climatology depends only on the grid, so reuse it between runs.
+if compgen -G "/work/sfc-cache/*.nc" >/dev/null; then
+  echo "Reusing cached surface climatology"
+  mkdir -p "$EXPTDIR/sfc_climo"
+  cp /work/sfc-cache/*.nc "$EXPTDIR/sfc_climo/"
+  python3 "$USHdir/link_fix.py" --path-to-defns "$EXPTDIR/var_defns.yaml" --file-group sfc_climo
+  touch "$EXPTDIR/sfc_climo/make_sfc_climo_task_complete.txt"
+else
+  run_task run_make_sfc_climo
+  rm -rf /work/sfc-cache /work/sfc-cache.tmp
+  mkdir /work/sfc-cache.tmp
+  cp "$EXPTDIR"/sfc_climo/*.nc /work/sfc-cache.tmp/
+  chmod -R a+rX /work/sfc-cache.tmp
+  mv /work/sfc-cache.tmp /work/sfc-cache
+fi
 run_task run_make_ics
 run_task run_make_lbcs
 run_task run_fcst

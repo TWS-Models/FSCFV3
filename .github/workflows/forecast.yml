@@ -98,18 +98,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p case-data/fix
-          curl --fail --location --retry 3 --retry-delay 5 "$CASE_BASE/fix_data.tgz" -o case-data/fix_data.tgz
-          gzip -t case-data/fix_data.tgz
-          tar -tzf case-data/fix_data.tgz > case-data/fix-members.txt
-          required_bytes=$(tar -tvzf case-data/fix_data.tgz | awk '$1 ~ /^-/ { total += $3 } END { printf "%.0f", total }')
-          available_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | tail -n 1 | tr -d '[:space:]')
-          if [[ ! "$required_bytes" =~ ^[0-9]+$ ]] || [ "$available_bytes" -lt $((required_bytes + 3 * 1024 * 1024 * 1024)) ]; then
-            echo "::error::Insufficient disk space or unable to calculate extraction size."
-            df -hT "$GITHUB_WORKSPACE"
-            exit 1
-          fi
-          tar --no-same-owner -xzf case-data/fix_data.tgz -C case-data/fix
-          rm -f case-data/fix_data.tgz
+          # Unpack the ~15 GB archive while it downloads. A truncated or corrupt
+          # stream makes tar fail, and the whole attempt is repeated.
+          for attempt in 1 2 3; do
+            if curl --fail --location --silent --show-error "$CASE_BASE/fix_data.tgz" |
+              tar --no-same-owner -xvzf - -C case-data/fix > case-data/fix-members.txt; then break; fi
+            [ "$attempt" -lt 3 ] || { echo "::error::Could not download the fixed data."; exit 1; }
+            rm -rf case-data/fix/fix
+            sleep 10
+          done
           test -d case-data/fix/fix/fix_am
           df -hT "$GITHUB_WORKSPACE"
 
@@ -122,13 +119,12 @@ jobs:
           dir="gfs-data/$CYCLE"
           mkdir -p "$dir"
           source fscfv3/scripts/gfs.sh
+          download_gfs_range "$CYCLE" "$dir" "$FCST_HOURS"
           for fhr in $(seq 0 3 "$FCST_HOURS"); do
-            download_gfs_file "$CYCLE" "$fhr" "$dir"
             name=$(gfs_filename "$CYCLE" "$fhr")
             test -s "$dir/$name.grib2"
             [[ "$(head -c 4 "$dir/$name.grib2")" == GRIB ]] || { echo "::error::Invalid GRIB2: $name"; exit 1; }
             mv "$dir/$name.grib2" "$dir/$name"
-            sleep "$GFS_REQUEST_PAUSE"
           done
           df -hT "$GITHUB_WORKSPACE"
 
@@ -157,6 +153,13 @@ jobs:
           free -h
           df -hT "$GITHUB_WORKSPACE"
 
+      - name: Restore surface climatology
+        id: sfc
+        uses: actions/cache/restore@v4
+        with:
+          path: sfc-cache
+          key: sfc-climo-srw3.0.0-${{ hashFiles('fscfv3/config/socal_fv3.yaml') }}
+
       - name: Install frame plotting packages
         run: python3 -m pip install -q numpy netCDF4 matplotlib
 
@@ -179,6 +182,14 @@ jobs:
           touch forecast.done
           wait "$publisher" || echo "::warning::Frame publishing failed"
           exit "$rc"
+
+      # Saved even if the model fails later, so the next run can reuse it.
+      - name: Save surface climatology
+        if: always() && steps.sfc.outputs.cache-hit != 'true' && hashFiles('sfc-cache/*.nc') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: sfc-cache
+          key: ${{ steps.sfc.outputs.cache-primary-key }}
 
       # The container runs as root and leaves some files unreadable to the
       # runner user, which makes upload-artifact fail with EACCES.
